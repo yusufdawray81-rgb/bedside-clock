@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Bedside Clock</title>
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#000;--fg:#ff9f43;--mut:#8a5a26;--card:#15100a;--line:#2a1d0e}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+button,select,input{font:inherit;color:inherit}
+#app{height:100dvh;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 12px env(safe-area-inset-bottom);transition:filter .3s}
+main{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;overflow:auto}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<div id="app">
+<style>
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 2px;font-size:13px;color:var(--mut)}
+.top .r{display:flex;gap:8px}
+.pill{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 12px;color:var(--fg);font-size:13px}
+.pill.on{border-color:var(--fg)}
+#chip{color:var(--fg)}
+</style>
+<div class="top">
+  <span id="wl">Screen lock: off</span>
+  <span id="chip" class="hide"></span>
+  <span class="r"><button class="pill" id="dim">Dim</button><button class="pill" id="fmt">24h</button><button class="pill" id="fs">Full</button></span>
+</div>
+
+<main id="v-clock">
+<style>
+#time{font-size:min(26vw,38vh);font-weight:300;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+#sec{font-size:min(9vw,12vh);color:var(--mut);margin-top:6px;font-variant-numeric:tabular-nums}
+#date{font-size:min(5.5vw,4vh);margin-top:14px;color:var(--mut)}
+</style>
+<div id="time">--:--</div><div id="sec">--</div><div id="date"></div>
+</main>
+
+<main id="v-timer" class="hide">
+<style>
+#tdisp{font-size:min(22vw,30vh);font-weight:300;font-variant-numeric:tabular-nums;line-height:1}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:16px 0}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:13px 18px;font-size:17px;color:var(--fg)}
+.btn.main{background:var(--fg);color:#000;border-color:var(--fg);font-weight:600;min-width:120px}
+#cm{width:84px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px;text-align:center;font-size:17px}
+</style>
+<div id="tdisp">05:00</div>
+<div class="row" id="presets"></div>
+<div class="row"><input id="cm" type="number" min="1" max="999" inputmode="numeric" placeholder="min"><button class="btn" id="setc">Set</button></div>
+<div class="row"><button class="btn main" id="tgo">Start</button><button class="btn" id="trs">Reset</button></div>
+</main>
+
+<main id="v-alarm" class="hide" style="justify-content:flex-start;align-items:stretch;padding-top:6px">
+<style>
+.add{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;margin:6px 0 14px}
+.add input,.add select{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;font-size:20px}
+.al{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin-bottom:8px;text-align:left}
+.al b{font-size:30px;font-weight:400;font-variant-numeric:tabular-nums}
+.al small{display:block;color:var(--mut)}
+.tg{width:54px;height:32px;border-radius:99px;border:1px solid var(--line);background:#000;position:relative;flex:none}
+.tg::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:var(--mut);transition:left .15s}
+.tg.on{background:var(--fg)}.tg.on::after{left:25px;background:#000}
+.del{background:none;border:0;color:var(--mut);font-size:20px;padding:6px}
+.empty{color:var(--mut);text-align:center;margin-top:20px}
+</style>
+<div class="add"><input id="at" type="time" value="06:30"><select id="ar"><option value="once">Once</option><option value="daily">Every day</option><option value="wk">Mon to Fri</option></select><button class="btn main" id="aadd" style="min-width:0">Add</button></div>
+<div id="alist"></div>
+</main>
+
+<style>
+nav{display:flex;gap:8px;padding:10px 0 12px}
+nav button{flex:1;border:1px solid var(--line);background:var(--card);border-radius:14px;padding:14px 0;font-size:16px;color:var(--mut)}
+nav button.on{color:#000;background:var(--fg);border-color:var(--fg);font-weight:600}
+</style>
+<nav><button data-v="clock" class="on">Clock</button><button data-v="timer">Timer</button><button data-v="alarm">Alarms</button></nav>
+</div>
+
+<style>
+#ring{position:fixed;inset:0;background:#000;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;animation:fl 1s steps(2) infinite}
+@keyframes fl{50%{background:#3a1d00}}
+#rt{font-size:min(16vw,18vh);font-weight:300;color:var(--fg)}
+#rl{font-size:22px;color:var(--fg)}
+#start{position:fixed;inset:0;z-index:10;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center}
+#start p{color:var(--mut);max-width:320px;margin:0}
+</style>
+<div id="ring" class="hide"><div id="rl"></div><div id="rt"></div><div class="row"><button class="btn main" id="rd">Dismiss</button><button class="btn" id="rsn">Snooze 5 min</button></div></div>
+
+<div id="start"><div style="font-size:26px">Bedside clock</div><p>Tap once to turn on sound and keep the screen awake. Leave this page open and the phone plugged in. Alarms start quiet and get louder until dismissed.</p><button class="btn main" id="startbtn">Start</button></div>
+
+<script>
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const p2=n=>String(n).padStart(2,'0');
+let st={h24:true,alarms:[]};
+try{const s=JSON.parse(localStorage.getItem('bedclock')||'null');if(s)st=Object.assign(st,s)}catch(e){}
+const save=()=>{try{localStorage.setItem('bedclock',JSON.stringify(st))}catch(e){}};
+
+/* views */
+$$('nav button').forEach(b=>b.onclick=()=>{$$('nav button').forEach(x=>x.classList.toggle('on',x===b));['clock','timer','alarm'].forEach(v=>$('#v-'+v).classList.toggle('hide',v!==b.dataset.v))});
+
+/* sound */
+let ac=null,ringTimer=null;
+function unlock(){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}}
+let ringStart=0;
+function beep(f,t){if(!ac)return;try{const o=ac.createOscillator(),g=ac.createGain();o.type='square';o.frequency.value=f;g.gain.value=Math.min(1,.15+(Date.now()-ringStart)/30000*.85);o.connect(g);g.connect(ac.destination);o.start(ac.currentTime+t);o.stop(ac.currentTime+t+.18)}catch(e){}}
+function startRing(label,sub,onSnooze){
+  $('#rl').textContent=label;$('#rt').textContent=sub;$('#ring').classList.remove('hide');
+  $('#rsn').classList.toggle('hide',!onSnooze);$('#rsn').onclick=()=>{stopRing();onSnooze&&onSnooze()};
+  ringStart=Date.now();clearInterval(ringTimer);const go=()=>{beep(880,0);beep(880,.3);beep(880,.6);try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}};go();ringTimer=setInterval(go,1500);
+}
+function stopRing(){clearInterval(ringTimer);ringTimer=null;$('#ring').classList.add('hide')}
+$('#rd').onclick=stopRing;
+
+/* wake lock */
+let wl=null,want=false;
+function setWL(on,msg){$('#wl').textContent=on?'Screen lock: on':(msg||'Screen lock: off')}
+let vid=null;
+function backupAwake(){
+  try{
+    if(!vid){const c=document.createElement('canvas');c.width=c.height=16;const x=c.getContext('2d');let f=0;setInterval(()=>{x.fillStyle=(f++%2)?'#000':'#020202';x.fillRect(0,0,16,16)},500);
+      vid=document.createElement('video');vid.muted=true;vid.loop=true;vid.setAttribute('playsinline','');vid.srcObject=c.captureStream(2);
+      vid.style.cssText='position:fixed;bottom:0;right:0;width:2px;height:2px;opacity:.02;pointer-events:none';document.body.appendChild(vid)}
+    const p=vid.play();(p&&p.then?p:Promise.resolve()).then(()=>{$('#wl').textContent='Screen lock: backup mode'}).catch(()=>setWL(false,'Keep-awake unavailable'));
+  }catch(e){setWL(false,'Keep-awake unavailable')}
+}
+async function lock(){want=true;try{if(!navigator.wakeLock){backupAwake();return}wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>setWL(false));setWL(true)}catch(e){backupAwake()}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&want)lock()});
+$('#wl').onclick=lock;
+$('#startbtn').onclick=()=>{unlock();lock();$('#start').classList.add('hide')};
+
+/* header buttons */
+const dims=[1,.5,.25,.12];let di=0;
+$('#dim').onclick=()=>{di=(di+1)%dims.length;$('#app').style.filter='brightness('+dims[di]+')';$('#dim').classList.toggle('on',di>0)};
+$('#fmt').onclick=()=>{st.h24=!st.h24;save();tick()};
+$('#fs').onclick=()=>{try{document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}catch(e){}};
+
+/* clock + alarms */
+const days=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],mons=['January','February','March','April','May','June','July','August','September','October','November','December'];
+function tick(){
+  const d=new Date();let h=d.getHours();$('#fmt').textContent=st.h24?'24h':'12h';
+  if(!st.h24)h=h%12||12;
+  $('#time').textContent=(st.h24?p2(h):h)+':'+p2(d.getMinutes());
+  $('#sec').textContent=p2(d.getSeconds())+(st.h24?'':(d.getHours()<12?' AM':' PM'));
+  $('#date').textContent=days[d.getDay()]+', '+d.getDate()+' '+mons[d.getMonth()];
+  checkAlarms(d);checkTimer();
+}
+function checkAlarms(d){
+  if(!ringTimer){
+    const key=d.toDateString()+p2(d.getHours())+p2(d.getMinutes());
+    for(const a of st.alarms){
+      if(!a.on||a.fired===key)continue;
+      if(a.t!==p2(d.getHours())+':'+p2(d.getMinutes()))continue;
+      if(a.r==='wk'&&(d.getDay()===0||d.getDay()===6))continue;
+      a.fired=key;if(a.r==='once')a.on=false;save();renderAlarms();
+      startRing('Alarm',a.t,()=>snooze(5));break;
+    }
+  }
+}
+function snooze(m){const d=new Date(Date.now()+m*60000);st.alarms.push({t:p2(d.getHours())+':'+p2(d.getMinutes()),r:'once',on:true,snooze:true});save();renderAlarms()}
+function renderAlarms(){
+  const L=$('#alist');L.innerHTML='';
+  if(!st.alarms.length){L.innerHTML='<div class="empty">No alarms yet</div>';return}
+  [...st.alarms].sort((a,b)=>a.t.localeCompare(b.t)).forEach(a=>{
+    const r=document.createElement('div');r.className='al';
+    r.innerHTML='<div><b>'+a.t+'</b><small>'+(a.snooze?'Snooze':a.r==='once'?'Once':a.r==='daily'?'Every day':'Mon to Fri')+'</small></div><div style="display:flex;align-items:center;gap:6px"><button class="tg'+(a.on?' on':'')+'" aria-label="toggle"></button><button class="del" aria-label="delete">&#10005;</button></div>';
+    r.querySelector('.tg').onclick=()=>{a.on=!a.on;a.fired='';save();renderAlarms()};
+    r.querySelector('.del').onclick=()=>{st.alarms=st.alarms.filter(x=>x!==a);save();renderAlarms()};
+    L.appendChild(r);
+  });
+}
+$('#aadd').onclick=()=>{const t=$('#at').value;if(!t)return;unlock();st.alarms.push({t,r:$('#ar').value,on:true});save();renderAlarms()};
+
+/* timer */
+let tLen=300,tEnd=0,tRun=false,tLeft=300;
+const fmtT=s=>{s=Math.max(0,Math.ceil(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return(h?h+':'+p2(m):p2(m))+':'+p2(s%60)};
+function checkTimer(){
+  let left=tRun?(tEnd-Date.now())/1000:tLeft;
+  $('#tdisp').textContent=fmtT(left);
+  const c=$('#chip');if(tRun){c.textContent='Timer '+fmtT(left);c.classList.remove('hide')}else c.classList.add('hide');
+  if(tRun&&left<=0){tRun=false;tLeft=tLen;$('#tgo').textContent='Start';startRing('Timer finished',fmtT(tLen))}
+}
+function setLen(s){tLen=s;tLeft=s;tRun=false;$('#tgo').textContent='Start';checkTimer()}
+[1,5,10,15,30].forEach(m=>{const b=document.createElement('button');b.className='btn';b.textContent=m+' min';b.onclick=()=>setLen(m*60);$('#presets').appendChild(b)});
+$('#setc').onclick=()=>{const m=parseInt($('#cm').value,10);if(m>0)setLen(Math.min(m,999)*60)};
+$('#tgo').onclick=()=>{unlock();if(tRun){tLeft=(tEnd-Date.now())/1000;tRun=false;$('#tgo').textContent='Resume'}else{if(tLeft<=0)tLeft=tLen;tEnd=Date.now()+tLeft*1000;tRun=true;$('#tgo').textContent='Pause'}checkTimer()};
+$('#trs').onclick=()=>setLen(tLen);
+
+renderAlarms();tick();setInterval(tick,250);
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
