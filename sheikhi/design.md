@@ -101,7 +101,7 @@ Springs, not linear slides. Things overshoot a touch and settle.
 | `spring-settle` | mass 1, stiffness 220, damping 18 | Cards entering, sheets, Sheikhi stepping in |
 | `spring-party` | mass 1, stiffness 180, damping 10 | The win: Sheikhi jumps, numbers land |
 
-- Sheikhi always has an idle loop: a slow float up and down (3 s), the cape sways, and a blink every 4–7 s. He
+- Sheikhi always has an idle loop: a slow breath (3 s) and a blink every 4–7 s. He
   never freezes.
 - Numbers roll (count up) when they change.
 - Nothing pops in from nowhere: every element enters from where it logically comes
@@ -110,23 +110,9 @@ Springs, not linear slides. Things overshoot a touch and settle.
 
 ## 8. Sheikhi, the character
 
-**Who he is:** a floating cartoon character, drawn flat like Duolingo's owl or
-Finch's bird. Inspired by the spirit of the Gulf's mascot tradition (a headdress
-that comes alive), but entirely our own design: no FIFA/La'eeb shapes, marks or
-embroidery.
-
-- **Head:** a white sphere with soft bottom-right shading and one highlight. Big
-  cartoon eyes (white with navy pupils and a glint), short navy brows, pink cheeks,
-  a small navy mouth. No nose, no beard.
-- **Shemagh:** red-and-white, draped over the sphere and flowing down both sides
-  like a cape, with a white hem. The front flaps are bright red (`#D22B3A`), the back
-  of the cape a darker red (`#A51E2C`) for depth. A navy agal sits on top.
-- **Kandura:** blue (`#3D74D9`), seen between the shemagh flaps, with the tarboosha
-  tassel down the front. Blue sleeves end in small white sphere hands.
-- **Floats:** no legs. A soft shadow below him, and he bobs gently in his idle loop.
-
-The reference drawing is `Sheikhi.dc.html` on the design board; every mood is a
-state of that one drawing.
+**Who he is:** an Emirati man in his thirties. Kind eyes, short neat beard, a calm
+smile. Blue kandura, red-and-white shemagh, black agal. Round head, soft rounded
+body: "curves with a face".
 
 **Moods (each is a Rive state):**
 
@@ -147,7 +133,7 @@ state of that one drawing.
   At prayer time he is walking to pray, mat under his arm.
 - He never mocks prayer, religion or anyone's level of practice. No guilt, no
   shaming.
-- No caricature of people: he is a friendly headdress-and-kandura character, never a mocking human face. Keep him the way an
+- No caricature: no exaggerated features, no costume-party look. Draw him the way an
   Emirati would draw a friend.
 - Before launch, someone who knows Emirati culture and Islam reviews his design and
   every line he says.
