@@ -1,5 +1,10 @@
 package com.dawray.edity.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -11,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -22,6 +28,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
@@ -41,12 +48,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.dawray.edity.data.ApiKey
 import com.dawray.edity.data.EdiLines
+import com.dawray.edity.data.ExportFps
 import com.dawray.edity.data.SettingsStore
 import com.dawray.edity.data.StylePresets
 import com.dawray.edity.ui.components.GoldenButton
@@ -60,6 +69,16 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
         mutableStateMapOf<ApiKey, String>().apply { ApiKey.entries.forEach { put(it, store.key(it)) } }
     }
     var styleId by remember { mutableStateOf(store.defaultStyleId) }
+    var musicFolder by remember { mutableStateOf(store.prefs.musicFolderUri) }
+    var fps by remember { mutableStateOf(store.prefs.exportFps) }
+    val context = LocalContext.current
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            // Keep read access after the phone restarts.
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            musicFolder = uri.toString()
+        }
+    }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -127,11 +146,52 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
             }
 
             Spacer(Modifier.height(16.dp))
-            Section("Coming in later builds") {
+            Section("Music library") {
                 Text(
-                    "Music library folder and export options.",
+                    "Pick the folder where you keep royalty-free tracks (for example from the YouTube Audio Library). Edity uses them from Phase 4.",
                     style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted,
                 )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    musicFolder?.let { folderName(it) } ?: "No folder picked yet",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (musicFolder == null) EdityColors.Muted else EdityColors.Cream,
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = { folderPicker.launch(null) },
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, EdityColors.Golden),
+                ) {
+                    Text(if (musicFolder == null) "Choose folder" else "Change folder", color = EdityColors.Golden)
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Section("Export") {
+                Text(
+                    "Videos export as 1080p H.264 MP4 to your gallery.",
+                    style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted,
+                )
+                ExportFps.entries.forEach { option ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { fps = option }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = fps == option,
+                            onClick = { fps = option },
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = EdityColors.Golden,
+                                unselectedColor = EdityColors.Muted,
+                            ),
+                        )
+                        Text(option.label, style = MaterialTheme.typography.titleMedium)
+                    }
+                }
             }
 
             Spacer(Modifier.height(24.dp))
@@ -140,6 +200,8 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
                 onClick = {
                     store.saveKeys(keys.toMap())
                     store.defaultStyleId = styleId
+                    store.prefs.musicFolderUri = musicFolder
+                    store.prefs.exportFps = fps
                     scope.launch { snackbar.showSnackbar(EdiLines.keysSaved) }
                 },
             )
@@ -147,6 +209,10 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
         }
     }
 }
+
+/** "content://.../tree/primary%3AMusic%2FEdity" -> "Music/Edity" */
+private fun folderName(uri: String): String =
+    Uri.decode(uri.substringAfterLast("/tree/")).substringAfter(':').ifBlank { "Selected folder" }
 
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {

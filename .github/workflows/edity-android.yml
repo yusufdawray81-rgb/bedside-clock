@@ -1,0 +1,44 @@
+name: Edity Android APK
+
+on:
+  push:
+    branches: [main]
+    paths: ["edity-android/**", ".github/workflows/edity-android.yml"]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: edity-android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - run: chmod +x gradlew
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+      - run: cp app/build/outputs/apk/debug/app-debug.apk edity.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edity-debug-apk
+          path: edity-android/edity.apk
+          if-no-files-found: error
+      - name: Publish the APK on a release page (one tap to install)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "edity-android-${{ github.run_number }}" edity.apk \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "Edity build ${{ github.run_number }}" \
+            --notes "Edity test build. Tap edity.apk below to download, then open it to install. It installs over the previous build, so your keys and settings stay." \
+            --prerelease

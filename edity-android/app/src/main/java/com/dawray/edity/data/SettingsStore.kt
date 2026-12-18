@@ -17,8 +17,7 @@ class SettingsStore(context: Context) {
         EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
     )
-    private val plain: SharedPreferences =
-        context.getSharedPreferences("edity_settings", Context.MODE_PRIVATE)
+    val prefs = AppPrefs(SharedPrefsStore(context.getSharedPreferences("edity_settings", Context.MODE_PRIVATE)))
 
     fun key(name: ApiKey): String = secure.getString(name.prefName, "") ?: ""
 
@@ -29,8 +28,8 @@ class SettingsStore(context: Context) {
     }
 
     var defaultStyleId: String
-        get() = plain.getString("default_style", StylePresets.first().id) ?: StylePresets.first().id
-        set(value) = plain.edit().putString("default_style", value).apply()
+        get() = prefs.lastStyleId
+        set(value) { prefs.lastStyleId = value }
 }
 
 enum class ApiKey(val prefName: String, val label: String, val hint: String, val optional: Boolean) {
