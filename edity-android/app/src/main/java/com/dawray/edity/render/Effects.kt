@@ -13,6 +13,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.TextureOverlay
 import com.dawray.edity.audio.Cleanup
 import com.dawray.edity.look.Zooms
 import com.dawray.edity.plan.AudioFx
@@ -61,7 +62,7 @@ class CaptionOverlay(context: Context, plan: EditPlan, private val width: Int, p
 
 @OptIn(UnstableApi::class)
 fun captionEffect(context: Context, plan: EditPlan, width: Int, height: Int) =
-    OverlayEffect(ImmutableList.of(CaptionOverlay(context, plan, width, height)))
+    OverlayEffect(ImmutableList.of<TextureOverlay>(CaptionOverlay(context, plan, width, height)))
 
 /** Noise reduction, -14 LUFS gain and a limiter, on 16-bit or float PCM. */
 @OptIn(UnstableApi::class)
