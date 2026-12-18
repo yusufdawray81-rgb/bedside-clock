@@ -9,6 +9,8 @@ on:
 jobs:
   apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: edity
@@ -35,3 +37,13 @@ jobs:
           name: edity-apk
           path: edity/edity-debug.apk
           if-no-files-found: error
+      - name: Publish APK on a release page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "edity-build-${{ github.run_number }}" edity-debug.apk \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "Edity (test build ${{ github.run_number }})" \
+            --notes "Edity test build for Android. Download edity-debug.apk below, then open it on your phone to install." \
+            --prerelease
