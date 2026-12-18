@@ -6,16 +6,12 @@ import { clearAllStorage } from "@/lib/db";
 import { ediSays } from "@/lib/edi-lines";
 import { useSettings } from "@/lib/settings";
 
-type Health = { provider: string; keys: Record<string, boolean>; passcode: boolean };
-
 export default function Settings() {
   const { quietMode, setQuietMode } = useSettings();
-  const [health, setHealth] = useState<Health | null>(null);
   const [usage, setUsage] = useState<string>("");
   const [msg, setMsg] = useState("");
 
   useEffect(() => {
-    fetch("/api/health").then((r) => r.json()).then(setHealth).catch(() => {});
     navigator.storage?.estimate?.().then((e) => {
       setUsage(`${((e.usage ?? 0) / 1e6).toFixed(1)} MB used`);
     });
@@ -25,11 +21,6 @@ export default function Settings() {
     if (!confirm("Delete every project and video file on this phone?")) return;
     await clearAllStorage();
     setMsg(ediSays("cleared", quietMode));
-  }
-
-  async function lock() {
-    await fetch("/api/unlock", { method: "DELETE" });
-    window.location.replace("/unlock");
   }
 
   return (
@@ -53,16 +44,8 @@ export default function Settings() {
         </label>
 
         <div className="card p-5">
-          <p className="text-lg font-extrabold">AI provider</p>
-          <p className="opacity-70">{health ? health.provider : "…"}</p>
-          {health && (
-            <ul className="mt-3 grid grid-cols-2 gap-1 text-sm">
-              {Object.entries(health.keys).map(([k, ok]) => (
-                <li key={k}>{ok ? "✅" : "⚪️"} {k}</li>
-              ))}
-              <li>{health.passcode ? "🔒" : "⚠️"} passcode</li>
-            </ul>
-          )}
+          <p className="text-lg font-extrabold">AI</p>
+          <p className="opacity-70">Not connected yet. AI editing arrives in a later phase.</p>
         </div>
 
         <div className="card flex flex-col gap-3 p-5">
@@ -72,9 +55,6 @@ export default function Settings() {
           {msg && <p className="text-center font-bold">{msg}</p>}
         </div>
 
-        {health?.passcode && (
-          <button onClick={lock} className="btn-soft">🔒 Lock (forget passcode on this phone)</button>
-        )}
       </div>
     </>
   );

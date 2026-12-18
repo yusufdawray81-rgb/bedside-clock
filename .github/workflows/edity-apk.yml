@@ -1,0 +1,38 @@
+name: Build Edity APK
+
+on:
+  push:
+    branches: [claude/edity-apk]
+    paths: ["edity/**", ".github/workflows/edity-apk.yml"]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: edity
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: edity/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx cap sync android
+      - run: ./gradlew assembleDebug --no-daemon --stacktrace
+        working-directory: edity/android
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk edity-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edity-apk
+          path: edity/edity-debug.apk
+          if-no-files-found: error

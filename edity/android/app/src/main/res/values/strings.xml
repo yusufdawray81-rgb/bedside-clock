@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Edity</string>
+    <string name="title_activity_main">Edity</string>
+    <string name="package_name">com.dawray.edity</string>
+    <string name="custom_url_scheme">com.dawray.edity</string>
+</resources>
