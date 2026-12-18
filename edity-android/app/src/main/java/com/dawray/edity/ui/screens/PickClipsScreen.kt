@@ -1,5 +1,6 @@
 package com.dawray.edity.ui.screens
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -74,7 +75,8 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PickClipsScreen(store: SettingsStore, onBack: () -> Unit) {
+fun PickClipsScreen(store: SettingsStore, onBack: () -> Unit, onEdit: (clips: List<String>, styleId: String) -> Unit) {
+    val context = LocalContext.current
     var clips by rememberSaveable(
         saver = listSaver(save = { it.value }, restore = { mutableStateOf(it.toList()) }),
     ) { mutableStateOf(listOf<String>()) }
@@ -85,7 +87,13 @@ fun PickClipsScreen(store: SettingsStore, onBack: () -> Unit) {
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(),
-    ) { uris -> clips = ClipOrder.add(clips, uris.map(Uri::toString)) }
+    ) { uris ->
+        // Keep access so the project can be reopened and exported later.
+        uris.forEach { uri ->
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+        clips = ClipOrder.add(clips, uris.map(Uri::toString))
+    }
     val openPicker = {
         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
     }
@@ -154,7 +162,7 @@ fun PickClipsScreen(store: SettingsStore, onBack: () -> Unit) {
                 GoldenButton(
                     text = "Edit it, Edi",
                     enabled = clips.isNotEmpty(),
-                    onClick = { scope.launch { snackbar.showSnackbar(EdiLines.notYet) } },
+                    onClick = { onEdit(clips, styleId) },
                     modifier = Modifier.padding(horizontal = 20.dp),
                 )
             }

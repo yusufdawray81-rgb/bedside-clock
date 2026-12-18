@@ -1,5 +1,25 @@
 package com.dawray.edity.ui.screens
 
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import com.dawray.edity.edit.Project
+import com.dawray.edity.edit.Projects
+import java.text.DateFormat
+import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,7 +56,11 @@ import com.dawray.edity.ui.components.EdiSays
 import com.dawray.edity.ui.theme.EdityColors
 
 @Composable
-fun HomeScreen(greeting: String, onNewVideo: () -> Unit, onSettings: () -> Unit) {
+fun HomeScreen(greeting: String, onNewVideo: () -> Unit, onSettings: () -> Unit, onOpenProject: (String) -> Unit) {
+    val context = LocalContext.current
+    val projects = remember { Projects(context) }
+    val recent = remember { projects.recent() }
+    val madeThisWeek = remember { projects.madeThisWeek() }
     Box(
         Modifier
             .fillMaxSize()
@@ -71,12 +95,19 @@ fun HomeScreen(greeting: String, onNewVideo: () -> Unit, onSettings: () -> Unit)
             }
 
             Spacer(Modifier.height(24.dp))
-            StreakCard(madeThisWeek = 0)
+            StreakCard(madeThisWeek = madeThisWeek)
 
             Spacer(Modifier.height(24.dp))
             Text("Recent projects", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(12.dp))
-            EmptyProjects()
+            if (recent.isEmpty()) {
+                EmptyProjects()
+            } else {
+                recent.forEach { project ->
+                    ProjectRow(project, onClick = { onOpenProject(project.id) })
+                    Spacer(Modifier.height(10.dp))
+                }
+            }
         }
 
         Column(
@@ -126,6 +157,58 @@ private fun StreakCard(madeThisWeek: Int) {
                         ),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ProjectRow(project: Project, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val firstUri = project.plan.sources.firstOrNull()?.uri
+    val thumb by produceState<Bitmap?>(initialValue = null, firstUri) {
+        value = firstUri?.let { uri ->
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val r = MediaMetadataRetriever()
+                    try {
+                        r.setDataSource(context, Uri.parse(uri))
+                        r.getFrameAtTime(0)?.let { Bitmap.createScaledBitmap(it, 120, (it.height * 120 / it.width.coerceAtLeast(1)).coerceAtLeast(1), true) }
+                    } finally {
+                        r.release()
+                    }
+                }.getOrNull()
+            }
+        }
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(EdityColors.Surface)
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(width = 54.dp, height = 96.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(EdityColors.SurfaceHigh),
+        ) {
+            thumb?.let {
+                Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(project.createdAt))
+            Text(date, style = MaterialTheme.typography.titleMedium)
+            val clips = project.plan.sources.size
+            Text(
+                "${"%.0f".format(project.plan.duration)} s · $clips clip${if (clips == 1) "" else "s"}" +
+                    if (project.exportedAt != null) " · exported" else "",
+                style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted,
+            )
         }
     }
 }

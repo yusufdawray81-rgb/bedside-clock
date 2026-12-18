@@ -1,0 +1,146 @@
+package com.dawray.edity.edit
+
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import androidx.annotation.OptIn
+import androidx.media3.common.Effect
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.FrameDropEffect
+import androidx.media3.effect.Presentation
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
+import androidx.media3.transformer.Transformer
+import com.dawray.edity.data.ExportFps
+import com.dawray.edity.plan.EditPlan
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/** Builds a playable media item for one kept part of a source. */
+fun segmentItem(plan: EditPlan, index: Int): MediaItem {
+    val seg = plan.segments[index]
+    val uri = plan.sources.first { it.id == seg.src }.uri
+    return MediaItem.Builder()
+        .setUri(uri)
+        .setClippingConfiguration(
+            MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs((seg.`in` * 1000).toLong())
+                .setEndPositionMs((seg.out * 1000).toLong())
+                .build(),
+        )
+        .build()
+}
+
+/**
+ * Renders the plan with Media3 Transformer: 1080p H.264 + AAC MP4, saved to
+ * the gallery in Movies/Edity. Deterministic: it only reads the edit plan.
+ */
+@OptIn(UnstableApi::class)
+class Exporter(private val context: Context) {
+
+    suspend fun export(plan: EditPlan, fps: ExportFps, onProgress: (Float) -> Unit): Uri {
+        val out = File(context.cacheDir, "export-${System.currentTimeMillis()}.mp4")
+        try {
+            render(plan, fps, out, onProgress)
+            return withContext(Dispatchers.IO) { saveToGallery(out) }
+        } finally {
+            out.delete()
+        }
+    }
+
+    private suspend fun render(plan: EditPlan, fps: ExportFps, out: File, onProgress: (Float) -> Unit) =
+        withContext(Dispatchers.Main) {
+            val (w, h) = if (plan.aspect == "16:9") 1920 to 1080 else 1080 to 1920
+            val videoEffects = buildList<Effect> {
+                add(Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
+                // Never invents frames: 60 fps sources stay 60, and the 30 fps option drops to 30.
+                if (fps == ExportFps.Fps30) add(FrameDropEffect.createDefaultFrameDropEffect(30f))
+            }
+            val items = plan.segments.indices.map { i ->
+                EditedMediaItem.Builder(segmentItem(plan, i))
+                    .setEffects(Effects(emptyList(), videoEffects))
+                    .build()
+            }
+            val composition = Composition.Builder(EditedMediaItemSequence(items)).build()
+
+            suspendCancellableCoroutine { cont ->
+                val handler = Handler(Looper.getMainLooper())
+                val holder = ProgressHolder()
+                lateinit var transformer: Transformer
+                val poll = object : Runnable {
+                    override fun run() {
+                        if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
+                            onProgress(holder.progress / 100f)
+                        }
+                        handler.postDelayed(this, 300)
+                    }
+                }
+                transformer = Transformer.Builder(context)
+                    .setVideoMimeType(MimeTypes.VIDEO_H264)
+                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    .addListener(object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            handler.removeCallbacks(poll)
+                            onProgress(1f)
+                            cont.resume(Unit)
+                        }
+
+                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                            handler.removeCallbacks(poll)
+                            cont.resumeWithException(exportException)
+                        }
+                    })
+                    .build()
+                cont.invokeOnCancellation {
+                    handler.post {
+                        handler.removeCallbacks(poll)
+                        transformer.cancel()
+                    }
+                }
+                transformer.start(composition, out.path)
+                handler.post(poll)
+            }
+        }
+
+    private fun saveToGallery(file: File): Uri {
+        val name = "Edity_${System.currentTimeMillis()}.mp4"
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, name)
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            if (Build.VERSION.SDK_INT >= 29) {
+                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Edity")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+        }
+        val collection = if (Build.VERSION.SDK_INT >= 29) {
+            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        } else {
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        }
+        val uri = resolver.insert(collection, values) ?: error("Couldn't save to the gallery.")
+        resolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
+        if (Build.VERSION.SDK_INT >= 29) {
+            values.clear()
+            values.put(MediaStore.Video.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+        }
+        return uri
+    }
+}
