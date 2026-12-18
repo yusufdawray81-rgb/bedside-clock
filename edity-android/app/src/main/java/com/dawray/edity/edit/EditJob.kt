@@ -10,6 +10,7 @@ import com.dawray.edity.data.ApiKey
 import com.dawray.edity.data.EdiLines
 import com.dawray.edity.data.SettingsStore
 import com.dawray.edity.data.presetById
+import com.dawray.edity.extras.Extras
 import com.dawray.edity.look.LookBuilder
 import com.dawray.edity.render.FaceFinder
 import com.dawray.edity.plan.CleanCut
