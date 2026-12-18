@@ -57,17 +57,17 @@ fun segmentItem(plan: EditPlan, index: Int): MediaItem {
 @OptIn(UnstableApi::class)
 class Exporter(private val context: Context) {
 
-    suspend fun export(plan: EditPlan, fps: ExportFps, onProgress: (Float) -> Unit): Uri {
+    suspend fun export(plan: EditPlan, dir: File?, fps: ExportFps, onProgress: (Float) -> Unit): Uri {
         val out = File(context.cacheDir, "export-${System.currentTimeMillis()}.mp4")
         try {
-            render(plan, fps, out, onProgress)
+            render(plan, dir, fps, out, onProgress)
             return withContext(Dispatchers.IO) { saveToGallery(out) }
         } finally {
             out.delete()
         }
     }
 
-    private suspend fun render(plan: EditPlan, fps: ExportFps, out: File, onProgress: (Float) -> Unit) =
+    private suspend fun render(plan: EditPlan, dir: File?, fps: ExportFps, out: File, onProgress: (Float) -> Unit) =
         withContext(Dispatchers.Main) {
             val (w, h) = if (plan.aspect == "16:9") 1920 to 1080 else 1080 to 1920
             // One shared set of effects for every kept part: they read the output timeline,
@@ -77,7 +77,7 @@ class Exporter(private val context: Context) {
                 if (fps == ExportFps.Fps30) add(FrameDropEffect.createDefaultFrameDropEffect(30f))
                 add(Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
                 if (plan.zooms.isNotEmpty()) add(ZoomEffect(plan))
-                if (plan.captions != null || plan.hook != null) add(captionEffect(context, plan, w, h))
+                if (plan.captions != null || plan.hook != null || plan.overlays.isNotEmpty()) add(captionEffect(context, plan, dir, w, h))
             }
             val audioEffects = listOfNotNull(plan.audio?.let { CleanupAudioProcessor(it) })
             val items = plan.segments.indices.map { i ->
@@ -85,7 +85,15 @@ class Exporter(private val context: Context) {
                     .setEffects(Effects(audioEffects, videoEffects))
                     .build()
             }
-            val composition = Composition.Builder(EditedMediaItemSequence(items)).build()
+            val speech = EditedMediaItemSequence(items)
+            // Music and sound effects, pre-mixed into one track the length of the video.
+            val bedFile = plan.bed?.let { name -> dir?.let { File(it, name) } }?.takeIf { it.isFile }
+            val composition = if (bedFile == null) {
+                Composition.Builder(speech).build()
+            } else {
+                val bed = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(bedFile))).build()
+                Composition.Builder(speech, EditedMediaItemSequence(listOf(bed))).build()
+            }
 
             suspendCancellableCoroutine { cont ->
                 val handler = Handler(Looper.getMainLooper())

@@ -17,7 +17,12 @@ data class Project(val id: String, val plan: EditPlan, val createdAt: Long, val 
 class Projects(context: Context) {
     private val root = File(context.filesDir, "projects").apply { mkdirs() }
 
-    fun save(plan: EditPlan, id: String = System.currentTimeMillis().toString()): String {
+    fun newId(): String = System.currentTimeMillis().toString()
+
+    /** The project's folder, for its photos and the music/effects bed. */
+    fun dir(id: String): File = File(root, id).apply { mkdirs() }
+
+    fun save(plan: EditPlan, id: String = newId()): String {
         val dir = File(root, id).apply { mkdirs() }
         File(dir, "plan.json").writeText(plan.toJson())
         return id

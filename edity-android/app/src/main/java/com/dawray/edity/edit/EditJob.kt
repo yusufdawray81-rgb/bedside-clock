@@ -32,6 +32,7 @@ enum class Step(val label: String) {
     Transcribe("Listening to every word"),
     Cut("Cutting pauses, ums and retakes"),
     Look("Adding captions, title and zooms"),
+    Extras("Adding music, photos and sound effects"),
     Save("Saving the edit"),
 }
 
@@ -99,7 +100,7 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         }
         transcriber.use { whisper ->
             sources.forEachIndexed { i, source ->
-                val share = (0.9f - base) / sources.size
+                val share = (0.8f - base) / sources.size
                 report(Step.Transcribe, base + share * i, "Listening to clip ${i + 1} of ${sources.size}…")
                 val samples = AudioDecoder.decode(ctx, Uri.parse(source.uri))
                 audio[source.id] = samples
@@ -107,20 +108,27 @@ class EditJob(app: Application) : AndroidViewModel(app) {
             }
         }
 
-        report(Step.Cut, 0.9f)
+        report(Step.Cut, 0.8f)
         val cut = CleanCut.plan(styleId, sources, words)
 
-        report(Step.Look, 0.92f, "Finding your face so nothing covers it…")
+        report(Step.Look, 0.82f, "Finding your face so nothing covers it…")
         val faces = sources.associate { it.id to FaceFinder.find(ctx, Uri.parse(it.uri), it.duration) }
         val key = SettingsStore(ctx).key(ApiKey.Gemini)
         val aiHook = if (key.isBlank()) null else {
-            report(Step.Look, 0.95f, "Asking Gemini for a scroll-stopping title…")
+            report(Step.Look, 0.84f, "Asking Gemini for a scroll-stopping title…")
             // Offline or rate-limited: fall back to the opening words.
             runCatching { Gemini(key).hookTitle(LookBuilder.transcript(cut)) }.getOrNull()
         }
-        val plan = LookBuilder.apply(cut, presetById(styleId), audio, faces, aiHook)
+        val style = presetById(styleId)
+        val looked = LookBuilder.apply(cut, style, audio, faces, aiHook)
+
+        val projects = Projects(ctx)
+        val id = projects.newId()
+        val dir = projects.dir(id)
+        val plan = Extras(ctx, settings = SettingsStore(ctx), report = { p, line -> report(Step.Extras, p, line) })
+            .add(looked, style, faces, dir, seed = id.toLong())
         report(Step.Save, 0.98f)
-        return Projects(ctx).save(plan)
+        return projects.save(plan, id)
     }
 
     private fun durationOf(uri: Uri): Double {

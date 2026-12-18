@@ -40,6 +40,47 @@ class Gemini(private val apiKey: String) {
         return json["hook"]?.jsonPrimitive?.content ?: throw IOException("Gemini returned no hook.")
     }
 
+    /**
+     * Picks words that would look good with a stock photo. [words] are the kept
+     * words in order; returns (word index, short Unsplash search) pairs.
+     */
+    fun photoKeywords(words: List<String>, count: Int): List<Pair<Int, String>> {
+        val numbered = words.withIndex().joinToString(" ") { (i, w) -> "[$i]$w" }.take(12000)
+        val prompt = """
+            A short talking-to-camera video will show stock photos that pop in exactly on certain words.
+            Pick up to $count words, spread across the video, that are concrete things a photo can show
+            (objects, places, food, animals, activities). Skip the first few seconds. For each, give the
+            word's [index] and a 1 to 3 word English search for Unsplash.
+
+            Words (each prefixed with its [index]):
+            $numbered
+        """.trimIndent()
+        val schema = buildJsonObject {
+            put("type", "OBJECT")
+            putJsonObject("properties") {
+                putJsonObject("photos") {
+                    put("type", "ARRAY")
+                    putJsonObject("items") {
+                        put("type", "OBJECT")
+                        putJsonObject("properties") {
+                            putJsonObject("index") { put("type", "INTEGER") }
+                            putJsonObject("query") { put("type", "STRING") }
+                        }
+                        putJsonArray("required") { add(kotlinx.serialization.json.JsonPrimitive("index")); add(kotlinx.serialization.json.JsonPrimitive("query")) }
+                    }
+                }
+            }
+            putJsonArray("required") { add(kotlinx.serialization.json.JsonPrimitive("photos")) }
+        }
+        val json = generate(prompt, schema)
+        return json["photos"]?.jsonArray.orEmpty().mapNotNull { e ->
+            val o = e.jsonObject
+            val i = o["index"]?.jsonPrimitive?.content?.toIntOrNull() ?: return@mapNotNull null
+            val q = o["query"]?.jsonPrimitive?.content?.trim().orEmpty()
+            if (i in words.indices && q.isNotEmpty()) i to q.take(40) else null
+        }
+    }
+
     private fun generate(prompt: String, schema: JsonObject): JsonObject {
         val body = buildJsonObject {
             put("contents", buildJsonArray {

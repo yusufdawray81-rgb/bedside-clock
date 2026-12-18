@@ -1,0 +1,105 @@
+package com.dawray.edity.extras
+
+import android.content.Context
+import android.net.Uri
+import com.dawray.edity.ai.Gemini
+import com.dawray.edity.audio.Bed
+import com.dawray.edity.data.ApiKey
+import com.dawray.edity.data.SettingsStore
+import com.dawray.edity.data.StylePreset
+import com.dawray.edity.look.FaceInfo
+import com.dawray.edity.look.Layout
+import com.dawray.edity.look.Timeline
+import com.dawray.edity.plan.EditPlan
+import com.dawray.edity.transcribe.AudioDecoder
+import java.io.File
+
+/**
+ * Phase 4 on the phone: picks and analyses music, finds Unsplash photos, then
+ * mixes music and sound effects into the project's bed.wav. Each part is
+ * optional: no music folder means no music, no internet means no photos.
+ */
+class Extras(
+    private val context: Context,
+    private val settings: SettingsStore,
+    private val report: (Float, String) -> Unit,
+) {
+    fun add(plan: EditPlan, style: StylePreset, faces: Map<String, FaceInfo?>, dir: File, seed: Long): EditPlan {
+        val (outW, outH) = if (plan.aspect == "16:9") 1920 to 1080 else 1080 to 1920
+        val outFaces = faces.values.filterNotNull().map { Layout.toOutput(it.box, it.frameW, it.frameH, outW, outH) }
+
+        // Music.
+        val track = settings.prefs.musicFolderUri?.let { folder ->
+            report(0.86f, "Flicking through your music…")
+            val tracks = MusicLibrary(context).tracks(folder) { name -> report(0.87f, "Learning the beat of $name…") }
+            MusicPick.choose(tracks, style.musicMood, seed)
+        }
+
+        // Photos.
+        val photos = runCatching { photos(plan, style, outFaces, dir, outW, outH) }.getOrDefault(emptyList())
+
+        var result = ExtrasBuilder.apply(plan, style, track, photos, outFaces)
+
+        // Mix music and sound effects into one bed track.
+        report(0.95f, "Mixing the beat and the whooshes…")
+        val music = result.music?.let { m ->
+            runCatching { AudioDecoder.decode(context, Uri.parse(m.uri), Bed.RATE) }.getOrNull()
+        }
+        if (music == null && result.music != null) result = result.copy(music = null)
+        if (result.music != null || result.sfx.isNotEmpty()) {
+            val bed = Bed.mix(
+                duration = Timeline(result).duration,
+                music = music,
+                musicOffset = result.music?.offset ?: 0.0,
+                musicGainDb = result.music?.gainDb ?: 0.0,
+                duckDb = result.music?.duckDb ?: 0.0,
+                speech = Bed.speechSpans(ExtrasBuilder.speech(result)),
+                sfx = result.sfx,
+                sfxGainDb = style.sfxDb,
+            )
+            Bed.writeWav(File(dir, BED_FILE), bed)
+            result = result.copy(bed = BED_FILE)
+        }
+        return result
+    }
+
+    private fun photos(plan: EditPlan, style: StylePreset, faces: List<com.dawray.edity.look.Box>, dir: File, outW: Int, outH: Int): List<FetchedPhoto> {
+        val unsplashKey = settings.key(ApiKey.Unsplash)
+        if (unsplashKey.isBlank()) return emptyList()
+        val words = Timeline(plan).words()
+        val duration = Timeline(plan).duration
+        val count = Photos.target(duration, style.photosPerMinute)
+        if (count == 0) return emptyList()
+        val spot = Photos.place(faces, plan.hook?.let { Layout.hookBox(it.top) }) ?: return emptyList()
+        report(0.88f, "Picking photos to match what you said…")
+
+        val geminiKey = settings.key(ApiKey.Gemini)
+        val aiPicks = if (geminiKey.isBlank()) emptyList() else runCatching {
+            Gemini(geminiKey).photoKeywords(words.map { it.text }, count * 2).map { (i, q) -> PhotoPick(words[i], q) }
+        }.getOrDefault(emptyList())
+        val picks = Photos.spread(aiPicks + Photos.candidates(words), count, duration, skipBefore = plan.hook?.end ?: 0.0)
+
+        val box = spot.first
+        val w = (box.width * outW).toInt()
+        val h = (box.height * outH).toInt()
+        val orientation = when {
+            w > h * 1.2 -> "landscape"
+            h > w * 1.2 -> "portrait"
+            else -> "squarish"
+        }
+        val api = Unsplash(unsplashKey)
+        return picks.mapIndexedNotNull { i, pick ->
+            report(0.88f + 0.06f * i / picks.size, "Finding a photo of \u201C${pick.query}\u201D…")
+            runCatching {
+                val photo = api.search(pick.query, orientation) ?: return@runCatching null
+                val file = "photo${i + 1}.jpg"
+                val url = api.download(photo, w, h, File(dir, file))
+                FetchedPhoto(pick, url, file, photo.author, photo.authorUrl)
+            }.getOrNull()
+        }
+    }
+
+    companion object {
+        const val BED_FILE = "bed.wav"
+    }
+}

@@ -8,11 +8,12 @@ import android.media.MediaFormat
 import android.net.Uri
 import java.nio.ByteOrder
 
-/** Decodes a video's sound to 16 kHz mono floats, the format whisper.cpp wants. */
+/** Decodes a file's sound to mono floats (16 kHz by default, the format whisper.cpp wants). */
 object AudioDecoder {
     const val SAMPLE_RATE = 16_000
 
-    fun decode(context: Context, uri: Uri): FloatArray {
+    fun decode(context: Context, uri: Uri, rate: Int = SAMPLE_RATE, maxSeconds: Double = Double.MAX_VALUE): FloatArray {
+        val limit = if (maxSeconds == Double.MAX_VALUE) Int.MAX_VALUE else (maxSeconds * rate).toInt()
         val extractor = MediaExtractor()
         extractor.setDataSource(context, uri, null)
         val track = (0 until extractor.trackCount).firstOrNull {
@@ -27,9 +28,9 @@ object AudioDecoder {
         codec.configure(format, null, null, 0)
         codec.start()
 
-        val out = Resampler(SAMPLE_RATE)
+        val out = Resampler(rate)
         var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-        var rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        var inRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         var floatPcm = false
         val info = MediaCodec.BufferInfo()
         var inputDone = false
@@ -54,7 +55,7 @@ object AudioDecoder {
                     outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         val f = codec.outputFormat
                         channels = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                        rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                        inRate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                         floatPcm = f.containsKey(MediaFormat.KEY_PCM_ENCODING) &&
                             f.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
                     }
@@ -68,7 +69,7 @@ object AudioDecoder {
                             for (i in 0 until frames) {
                                 var sum = 0f
                                 for (c in 0 until channels) sum += fb.get()
-                                out.push(sum / channels, rate)
+                                out.push(sum / channels, inRate)
                             }
                         } else {
                             val sb = buf.asShortBuffer()
@@ -76,11 +77,12 @@ object AudioDecoder {
                             for (i in 0 until frames) {
                                 var sum = 0f
                                 for (c in 0 until channels) sum += sb.get() / 32768f
-                                out.push(sum / channels, rate)
+                                out.push(sum / channels, inRate)
                             }
                         }
                         codec.releaseOutputBuffer(outIdx, false)
                         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                        if (out.size >= limit) break
                     }
                 }
             }
@@ -89,14 +91,15 @@ object AudioDecoder {
             codec.release()
             extractor.release()
         }
-        return out.result()
+        return out.result().let { if (it.size > limit) it.copyOf(limit) else it }
     }
 }
 
 /** Streaming linear resampler to a fixed output rate. */
 class Resampler(private val outRate: Int) {
     private var data = FloatArray(outRate * 60)
-    private var size = 0
+    var size = 0
+        private set
     private var inCount = 0L
     private var prev = 0f
 

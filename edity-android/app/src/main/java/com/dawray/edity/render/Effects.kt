@@ -19,6 +19,7 @@ import com.dawray.edity.look.Zooms
 import com.dawray.edity.plan.AudioFx
 import com.dawray.edity.plan.EditPlan
 import com.google.common.collect.ImmutableList
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -42,8 +43,8 @@ class ZoomEffect(private val plan: EditPlan) : MatrixTransformation {
 
 /** Captions and hook, drawn with the same painter as the preview. Redraws only when something changes. */
 @OptIn(UnstableApi::class)
-class CaptionOverlay(context: Context, plan: EditPlan, private val width: Int, private val height: Int) : BitmapOverlay() {
-    private val painter = OverlayPainter(context, plan)
+class CaptionOverlay(context: Context, plan: EditPlan, dir: File?, private val width: Int, private val height: Int) : BitmapOverlay() {
+    private val painter = OverlayPainter(context, plan, dir)
     private val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     private val canvas = Canvas(bitmap)
     private var lastKey = Long.MIN_VALUE
@@ -61,8 +62,8 @@ class CaptionOverlay(context: Context, plan: EditPlan, private val width: Int, p
 }
 
 @OptIn(UnstableApi::class)
-fun captionEffect(context: Context, plan: EditPlan, width: Int, height: Int) =
-    OverlayEffect(ImmutableList.of<TextureOverlay>(CaptionOverlay(context, plan, width, height)))
+fun captionEffect(context: Context, plan: EditPlan, dir: File?, width: Int, height: Int) =
+    OverlayEffect(ImmutableList.of<TextureOverlay>(CaptionOverlay(context, plan, dir, width, height)))
 
 /** Noise reduction, -14 LUFS gain and a limiter, on 16-bit or float PCM. */
 @OptIn(UnstableApi::class)

@@ -47,7 +47,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.UnstableApi
+import android.net.Uri
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import java.io.File
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -80,7 +83,18 @@ fun PreviewScreen(projectId: String, store: SettingsStore, onBack: () -> Unit) {
     val plan = project.plan
     val player = remember(projectId) { buildPlayer(context, plan) }
     DisposableEffect(player) { onDispose { player.release() } }
-    val painter = remember(projectId) { OverlayPainter(context, plan) }
+    val dir = remember(projectId) { projects.dir(projectId) }
+    val painter = remember(projectId) { OverlayPainter(context, plan, dir) }
+    // Music and sound effects play from the bed track, kept in step with the video.
+    val bedPlayer = remember(projectId) {
+        plan.bed?.let { File(dir, it) }?.takeIf { it.isFile }?.let { f ->
+            ExoPlayer.Builder(context).build().apply {
+                setMediaItem(MediaItem.fromUri(Uri.fromFile(f)))
+                prepare()
+            }
+        }
+    }
+    DisposableEffect(bedPlayer) { onDispose { bedPlayer?.release() } }
     val starts = remember(projectId) { Timeline(plan).segmentStarts }
     // Where we are in the finished video, updated every frame while playing.
     var outputTime by remember { mutableStateOf(0.0) }
@@ -88,6 +102,11 @@ fun PreviewScreen(projectId: String, store: SettingsStore, onBack: () -> Unit) {
         while (true) {
             withFrameMillis { }
             outputTime = (starts.getOrNull(player.currentMediaItemIndex) ?: 0.0) + player.currentPosition / 1000.0
+            bedPlayer?.let { bed ->
+                if (bed.playWhenReady != player.isPlaying) bed.playWhenReady = player.isPlaying
+                val drift = bed.currentPosition / 1000.0 - outputTime
+                if (kotlin.math.abs(drift) > 0.15) bed.seekTo((outputTime * 1000).toLong())
+            }
         }
     }
 
@@ -154,7 +173,7 @@ fun PreviewScreen(projectId: String, store: SettingsStore, onBack: () -> Unit) {
                             player.pause()
                             scope.launch {
                                 message = try {
-                                    Exporter(context).export(plan, store.prefs.exportFps) { progress = it }
+                                    Exporter(context).export(plan, dir, store.prefs.exportFps) { progress = it }
                                     projects.markExported(projectId)
                                     EdiLines.exported
                                 } catch (e: Exception) {
@@ -182,6 +201,9 @@ private fun summary(plan: EditPlan): String {
     val raw = plan.sources.sumOf { it.duration }
     val cut = plan.words.count { it.cut != null }
     val hook = plan.hook?.let { " Title: \"${it.text}\"." } ?: ""
+    val music = plan.music?.let { " Music: ${it.name}." } ?: ""
+    val credits = plan.overlays.map { it.credit }.filter { it.isNotBlank() }.distinct()
+    val photos = if (credits.isEmpty()) "" else " Photos by ${credits.joinToString(", ")} on Unsplash."
     val saved = (raw - plan.duration).coerceAtLeast(0.0)
-    return "Cut ${"%.0f".format(saved)} s and $cut filler or retake words. Now ${"%.0f".format(plan.duration)} s.$hook"
+    return "Cut ${"%.0f".format(saved)} s and $cut filler or retake words. Now ${"%.0f".format(plan.duration)} s.$hook$music$photos"
 }

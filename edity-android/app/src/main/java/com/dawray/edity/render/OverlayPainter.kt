@@ -1,8 +1,12 @@
 package com.dawray.edity.render
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Build
@@ -13,13 +17,14 @@ import com.dawray.edity.look.Layout
 import com.dawray.edity.look.Timeline
 import com.dawray.edity.look.Zooms
 import com.dawray.edity.plan.EditPlan
+import java.io.File
 
 /**
  * Draws captions and the hook title for one moment of the finished video.
  * The same code draws the preview (on screen) and the export (into each frame),
  * so what you see is what you get. Sizes are fractions of the frame width.
  */
-class OverlayPainter(context: Context, private val plan: EditPlan) {
+class OverlayPainter(context: Context, private val plan: EditPlan, private val dir: File? = null) {
     private val groups = if (plan.captions == null) emptyList() else Captions.groups(Timeline(plan).words())
     private val captionsY = plan.captions?.y ?: 0.66
     private val hook = plan.hook
@@ -36,6 +41,15 @@ class OverlayPainter(context: Context, private val plan: EditPlan) {
         color = BLACK
     }
     private val box = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GOLDEN }
+    private val photoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = WHITE; style = Paint.Style.STROKE }
+    private val photos = mutableMapOf<String, Bitmap?>()
+
+    private fun photo(file: String): Bitmap? = photos.getOrPut(file) {
+        dir?.let { d -> File(d, file).takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.path) } }
+    }
+
+    private fun activeOverlay(t: Double) = plan.overlays.firstOrNull { t >= it.t && t < it.t + it.d }
 
     /** Changes whenever what's drawn changes, so the export only redraws when it must. */
     fun stateKey(t: Double): Long {
@@ -44,10 +58,21 @@ class OverlayPainter(context: Context, private val plan: EditPlan) {
         val active = g?.activeIndex(t) ?: -1
         val pop = if (g != null) (((t - g.start) / POP_TIME).coerceIn(0.0, 1.0) * 8).toInt() else 0
         val hookPop = if (hook != null && t >= hook.start && t < hook.end) (((t - hook.start) / POP_TIME).coerceIn(0.0, 1.0) * 8).toInt() + 1 else 0
-        return ((gIndex + 1L) shl 24) or ((active + 1L) shl 16) or (pop.toLong() shl 8) or hookPop.toLong()
+        val o = activeOverlay(t)
+        val photoStep = if (o == null) 0 else {
+            val local = t - o.t
+            val step = when {
+                local < PHOTO_POP -> (local / PHOTO_POP * 8).toInt()
+                local > o.d - PHOTO_POP -> 9 + ((local - (o.d - PHOTO_POP)) / PHOTO_POP * 8).toInt()
+                else -> 8
+            }
+            (plan.overlays.indexOf(o) + 1) * 32 + step
+        }
+        return (photoStep.toLong() shl 40) or ((gIndex + 1L) shl 24) or ((active + 1L) shl 16) or (pop.toLong() shl 8) or hookPop.toLong()
     }
 
     fun draw(canvas: Canvas, t: Double, width: Int, height: Int) {
+        drawPhoto(canvas, t, width, height)
         drawHook(canvas, t, width, height)
         drawCaption(canvas, t, width, height)
     }
@@ -71,7 +96,8 @@ class OverlayPainter(context: Context, private val plan: EditPlan) {
         // Pop in: grow from 85% to 100% over the first 120 ms.
         val pop = Zooms.easeOutCubic((t - g.start) / POP_TIME)
         val scale = (0.85 + 0.15 * pop).toFloat()
-        val cy = (captionsY * height).toFloat()
+        // While a photo shows, captions move to the spot planned for it.
+        val cy = ((activeOverlay(t)?.captionY ?: captionsY) * height).toFloat()
         canvas.save()
         canvas.scale(scale, scale, width / 2f, cy)
         var x = (width - total) / 2f
@@ -84,6 +110,46 @@ class OverlayPainter(context: Context, private val plan: EditPlan) {
             x += widths[i] + fill.measureText(" ")
         }
         canvas.restore()
+    }
+
+    private fun drawPhoto(canvas: Canvas, t: Double, width: Int, height: Int) {
+        val o = activeOverlay(t) ?: return
+        val bmp = photo(o.file) ?: return
+        val (x, y, w, h) = o.box
+        val rect = RectF((x * width).toFloat(), (y * height).toFloat(), ((x + w) * width).toFloat(), ((y + h) * height).toFloat())
+        val local = t - o.t
+        // Pops in (grow from 80%), sits, then shrinks away at the end.
+        val amount = when {
+            local < PHOTO_POP -> Zooms.easeOutCubic(local / PHOTO_POP)
+            local > o.d - PHOTO_POP -> Zooms.easeOutCubic((o.d - local) / PHOTO_POP)
+            else -> 1.0
+        }
+        val scale = (0.8 + 0.2 * amount).toFloat()
+        photoPaint.alpha = (255 * amount).toInt().coerceIn(0, 255)
+        border.alpha = photoPaint.alpha
+        border.strokeWidth = width * 0.008f
+        val radius = width * 0.03f
+        canvas.save()
+        canvas.scale(scale, scale, rect.centerX(), rect.centerY())
+        // Centre-crop the photo into its box.
+        val src = cropRect(bmp.width, bmp.height, rect.width() / rect.height())
+        val path = Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) }
+        canvas.save()
+        canvas.clipPath(path)
+        canvas.drawBitmap(bmp, src, rect, photoPaint)
+        canvas.restore()
+        canvas.drawRoundRect(rect, radius, radius, border)
+        canvas.restore()
+    }
+
+    private fun cropRect(w: Int, h: Int, aspect: Float): Rect {
+        return if (w.toFloat() / h > aspect) {
+            val cw = (h * aspect).toInt()
+            Rect((w - cw) / 2, 0, (w - cw) / 2 + cw, h)
+        } else {
+            val ch = (w / aspect).toInt()
+            Rect(0, (h - ch) / 2, w, (h - ch) / 2 + ch)
+        }
     }
 
     private fun drawHook(canvas: Canvas, t: Double, width: Int, height: Int) {
@@ -136,6 +202,7 @@ class OverlayPainter(context: Context, private val plan: EditPlan) {
 
     companion object {
         const val POP_TIME = 0.12
+        const val PHOTO_POP = 0.15
         const val WHITE = 0xFFFFFFFF.toInt()
         const val BLACK = 0xFF000000.toInt()
         const val GOLDEN = 0xFFF5B82E.toInt()

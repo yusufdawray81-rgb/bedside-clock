@@ -27,6 +27,12 @@ data class EditPlan(
     /** Punch-ins, in output time. */
     val zooms: List<Zoom> = emptyList(),
     val audio: AudioFx? = null,
+    /** Stock photos that pop in on a word (output time). */
+    val overlays: List<Overlay> = emptyList(),
+    val music: Music? = null,
+    val sfx: List<SfxCue> = emptyList(),
+    /** File (in the project folder) with music and sound effects pre-mixed; played next to the speech. */
+    val bed: String? = null,
 ) {
     /** Length of the finished video. */
     val duration: Double get() = segments.sumOf { it.out - it.`in` }
@@ -97,3 +103,38 @@ data class AudioFx(
     /** Below this level (dBFS) the noise gate gently turns things down. */
     val gateDb: Double = -60.0,
 )
+
+@Serializable
+data class Overlay(
+    val type: String = "photo",
+    /** Unsplash image URL, kept for reference. */
+    val url: String,
+    /** Downloaded copy in the project folder. */
+    val file: String,
+    val t: Double,
+    val d: Double,
+    /** [x, y, w, h] as frame fractions. */
+    val box: List<Double>,
+    /** Where captions sit while this photo shows (they move out of its way). */
+    val captionY: Double? = null,
+    /** Unsplash attribution: photographer and link. */
+    val credit: String = "",
+    val creditUrl: String = "",
+)
+
+@Serializable
+data class Music(
+    val uri: String,
+    val name: String,
+    /** Where in the track the video starts (seconds). */
+    val offset: Double,
+    val bpm: Double,
+    val mood: String,
+    val gainDb: Double = -18.0,
+    val duckDb: Double = -8.0,
+    /** Beat times on the video's timeline. */
+    val beats: List<Double> = emptyList(),
+)
+
+@Serializable
+data class SfxCue(val file: String, val t: Double)
