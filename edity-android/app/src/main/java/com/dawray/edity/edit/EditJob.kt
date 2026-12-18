@@ -5,7 +5,13 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.dawray.edity.ai.Gemini
+import com.dawray.edity.data.ApiKey
 import com.dawray.edity.data.EdiLines
+import com.dawray.edity.data.SettingsStore
+import com.dawray.edity.data.presetById
+import com.dawray.edity.look.LookBuilder
+import com.dawray.edity.render.FaceFinder
 import com.dawray.edity.plan.CleanCut
 import com.dawray.edity.plan.Source
 import com.dawray.edity.plan.Word
@@ -25,6 +31,7 @@ enum class Step(val label: String) {
     Merge("Lining up your clips"),
     Transcribe("Listening to every word"),
     Cut("Cutting pauses, ums and retakes"),
+    Look("Adding captions, title and zooms"),
     Save("Saving the edit"),
 }
 
@@ -83,6 +90,7 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         val sources = clips.mapIndexed { i, uri -> Source("c${i + 1}", uri, durationOf(Uri.parse(uri))) }
 
         val words = mutableListOf<Word>()
+        val audio = mutableMapOf<String, FloatArray>()
         val transcriber = try {
             Transcriber(models.file.path)
         } catch (e: IllegalStateException) {
@@ -93,13 +101,24 @@ class EditJob(app: Application) : AndroidViewModel(app) {
             sources.forEachIndexed { i, source ->
                 val share = (0.9f - base) / sources.size
                 report(Step.Transcribe, base + share * i, "Listening to clip ${i + 1} of ${sources.size}…")
-                val audio = AudioDecoder.decode(ctx, Uri.parse(source.uri))
-                words += whisper.words(source.id, audio)
+                val samples = AudioDecoder.decode(ctx, Uri.parse(source.uri))
+                audio[source.id] = samples
+                words += whisper.words(source.id, samples)
             }
         }
 
-        report(Step.Cut, 0.92f)
-        val plan = CleanCut.plan(styleId, sources, words)
+        report(Step.Cut, 0.9f)
+        val cut = CleanCut.plan(styleId, sources, words)
+
+        report(Step.Look, 0.92f, "Finding your face so nothing covers it…")
+        val faces = sources.associate { it.id to FaceFinder.find(ctx, Uri.parse(it.uri), it.duration) }
+        val key = SettingsStore(ctx).key(ApiKey.Gemini)
+        val aiHook = if (key.isBlank()) null else {
+            report(Step.Look, 0.95f, "Asking Gemini for a scroll-stopping title…")
+            // Offline or rate-limited: fall back to the opening words.
+            runCatching { Gemini(key).hookTitle(LookBuilder.transcript(cut)) }.getOrNull()
+        }
+        val plan = LookBuilder.apply(cut, presetById(styleId), audio, faces, aiHook)
         report(Step.Save, 0.98f)
         return Projects(ctx).save(plan)
     }

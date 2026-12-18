@@ -7,8 +7,9 @@ import kotlinx.serialization.json.Json
 /**
  * The edit plan from the PRD's Architecture section. The renderer (preview and
  * export) only ever reads this. Phase 2 fills in sources, segments and words;
- * later phases add hook, captions, zooms, overlays, music, sfx and audio.
- * All times are in seconds.
+ * Phase 3 adds hook, captions, zooms and audio; Phase 4 adds overlays, music and sfx.
+ * All times are in seconds. Words are in source time; hook and zooms are in
+ * the finished video's time.
  */
 @Serializable
 data class EditPlan(
@@ -20,6 +21,12 @@ data class EditPlan(
     val segments: List<Segment>,
     /** Every transcribed word, in source time. Removed words have a [Word.cut] reason. */
     val words: List<Word>,
+    /** Hook title at the top for the first 3 s (output time). Null until written. */
+    val hook: Hook? = null,
+    val captions: Captions? = null,
+    /** Punch-ins, in output time. */
+    val zooms: List<Zoom> = emptyList(),
+    val audio: AudioFx? = null,
 ) {
     /** Length of the finished video. */
     val duration: Double get() = segments.sumOf { it.out - it.`in` }
@@ -50,3 +57,43 @@ data class Word(
 ) {
     val end: Double get() = t + d
 }
+
+@Serializable
+data class Hook(
+    val text: String,
+    val start: Double = 0.0,
+    val end: Double = 3.0,
+    /** Top edge as a fraction of the frame height. */
+    val top: Double = 0.15,
+    /** "gemini" or "transcript" (offline fallback). */
+    val source: String = "transcript",
+)
+
+@Serializable
+data class Captions(
+    val preset: String = "bold-white-gold",
+    /** Centre of the caption line as a fraction of the frame height. */
+    val y: Double = 0.66,
+)
+
+@Serializable
+data class Zoom(
+    val t: Double,
+    val d: Double,
+    val scale: Double,
+    /** Point that stays still while zooming (the eyes), as frame fractions. */
+    val cx: Double = 0.5,
+    val cy: Double = 0.4,
+    val ease: String = "easeOutCubic",
+)
+
+@Serializable
+data class AudioFx(
+    val denoise: Boolean = true,
+    val targetLufs: Double = -14.0,
+    /** Measured on the kept parts; gain = target - measured. */
+    val measuredLufs: Double? = null,
+    val gainDb: Double = 0.0,
+    /** Below this level (dBFS) the noise gate gently turns things down. */
+    val gateDb: Double = -60.0,
+)

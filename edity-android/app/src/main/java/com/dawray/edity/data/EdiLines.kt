@@ -20,6 +20,7 @@ object EdiLines {
         "Lining your clips up like a little parade.",
         "Ears on. Every word, every um. No judgement. Okay, a little judgement.",
         "Snip snip. Those pauses never stood a chance.",
+        "Making your words pop. You're welcome.",
         "Wrapping it up with a bow.",
     )
 

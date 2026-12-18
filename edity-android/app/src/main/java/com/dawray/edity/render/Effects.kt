@@ -1,0 +1,106 @@
+package com.dawray.edity.render
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.MatrixTransformation
+import androidx.media3.effect.OverlayEffect
+import com.dawray.edity.audio.Cleanup
+import com.dawray.edity.look.Zooms
+import com.dawray.edity.plan.AudioFx
+import com.dawray.edity.plan.EditPlan
+import com.google.common.collect.ImmutableList
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/*
+ * Export effects. Media3 hands each effect the frame's time on the finished
+ * video's timeline (clip start = 0, each kept part placed after the previous
+ * one), which is exactly the plan's output time.
+ */
+
+/** Punch-in zooms: scales the frame about the eye point, which keeps the eyes still. */
+@OptIn(UnstableApi::class)
+class ZoomEffect(private val plan: EditPlan) : MatrixTransformation {
+    override fun getMatrix(presentationTimeUs: Long): Matrix {
+        val (scale, cx, cy) = Zooms.at(plan.zooms, presentationTimeUs / 1_000_000.0)
+        // Frame fractions (y down) to OpenGL coordinates (-1..1, y up).
+        val nx = (cx * 2 - 1).toFloat()
+        val ny = (1 - cy * 2).toFloat()
+        return Matrix().apply { setScale(scale.toFloat(), scale.toFloat(), nx, ny) }
+    }
+}
+
+/** Captions and hook, drawn with the same painter as the preview. Redraws only when something changes. */
+@OptIn(UnstableApi::class)
+class CaptionOverlay(context: Context, plan: EditPlan, private val width: Int, private val height: Int) : BitmapOverlay() {
+    private val painter = OverlayPainter(context, plan)
+    private val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    private val canvas = Canvas(bitmap)
+    private var lastKey = Long.MIN_VALUE
+
+    override fun getBitmap(presentationTimeUs: Long): Bitmap {
+        val t = presentationTimeUs / 1_000_000.0
+        val key = painter.stateKey(t)
+        if (key != lastKey) {
+            lastKey = key
+            bitmap.eraseColor(Color.TRANSPARENT)
+            painter.draw(canvas, t, width, height)
+        }
+        return bitmap
+    }
+}
+
+@OptIn(UnstableApi::class)
+fun captionEffect(context: Context, plan: EditPlan, width: Int, height: Int) =
+    OverlayEffect(ImmutableList.of(CaptionOverlay(context, plan, width, height)))
+
+/** Noise reduction, -14 LUFS gain and a limiter, on 16-bit or float PCM. */
+@OptIn(UnstableApi::class)
+class CleanupAudioProcessor(private val fx: AudioFx) : BaseAudioProcessor() {
+    private var channels: List<Cleanup> = emptyList()
+
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
+            throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+        }
+        channels = List(inputAudioFormat.channelCount) {
+            Cleanup(inputAudioFormat.sampleRate, fx.gainDb, fx.gateDb, fx.denoise)
+        }
+        return inputAudioFormat
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val input = inputBuffer.order(ByteOrder.nativeOrder())
+        val size = input.remaining()
+        if (size == 0) return
+        val out = replaceOutputBuffer(size).order(ByteOrder.nativeOrder())
+        val n = channels.size
+        var ch = 0
+        if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
+            while (input.remaining() >= 4) {
+                out.putFloat(channels[ch].process(input.getFloat().toDouble()).toFloat())
+                ch = (ch + 1) % n
+            }
+        } else {
+            while (input.remaining() >= 2) {
+                val y = channels[ch].process(input.getShort() / 32768.0)
+                out.putShort((y * 32767).toInt().coerceIn(-32768, 32767).toShort())
+                ch = (ch + 1) % n
+            }
+        }
+        out.flip()
+    }
+
+    override fun onReset() {
+        channels = emptyList()
+    }
+}

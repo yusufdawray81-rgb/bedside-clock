@@ -25,6 +25,9 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import com.dawray.edity.data.ExportFps
 import com.dawray.edity.plan.EditPlan
+import com.dawray.edity.render.CleanupAudioProcessor
+import com.dawray.edity.render.ZoomEffect
+import com.dawray.edity.render.captionEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -67,14 +70,19 @@ class Exporter(private val context: Context) {
     private suspend fun render(plan: EditPlan, fps: ExportFps, out: File, onProgress: (Float) -> Unit) =
         withContext(Dispatchers.Main) {
             val (w, h) = if (plan.aspect == "16:9") 1920 to 1080 else 1080 to 1920
+            // One shared set of effects for every kept part: they read the output timeline,
+            // and reusing the same instances lets Media3 keep one GPU pipeline (and one overlay bitmap).
             val videoEffects = buildList<Effect> {
-                add(Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
                 // Never invents frames: 60 fps sources stay 60, and the 30 fps option drops to 30.
                 if (fps == ExportFps.Fps30) add(FrameDropEffect.createDefaultFrameDropEffect(30f))
+                add(Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
+                if (plan.zooms.isNotEmpty()) add(ZoomEffect(plan))
+                if (plan.captions != null || plan.hook != null) add(captionEffect(context, plan, w, h))
             }
+            val audioEffects = listOfNotNull(plan.audio?.let { CleanupAudioProcessor(it) })
             val items = plan.segments.indices.map { i ->
                 EditedMediaItem.Builder(segmentItem(plan, i))
-                    .setEffects(Effects(emptyList(), videoEffects))
+                    .setEffects(Effects(audioEffects, videoEffects))
                     .build()
             }
             val composition = Composition.Builder(EditedMediaItemSequence(items)).build()

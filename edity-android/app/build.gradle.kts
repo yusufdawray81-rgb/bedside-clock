@@ -15,7 +15,7 @@ android {
         targetSdk = 35
         // Each CI build gets a higher number, so Android treats it as an update.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "0.2.0-phase2"
+        versionName = "0.3.0-phase3"
 
         ndk {
             // Phones from the last decade are 64-bit ARM; one ABI keeps the APK and CI build small.
@@ -81,6 +81,8 @@ dependencies {
     implementation("androidx.security:security-crypto:1.0.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    // On-device face detection, model bundled in the APK so it works offline.
+    implementation("com.google.mlkit:face-detection:16.1.7")
 
     val media3 = "1.5.1"
     implementation("androidx.media3:media3-exoplayer:$media3")
