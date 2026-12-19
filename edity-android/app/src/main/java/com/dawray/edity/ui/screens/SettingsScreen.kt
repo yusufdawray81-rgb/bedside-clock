@@ -55,9 +55,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.dawray.edity.data.ApiKey
 import com.dawray.edity.data.EdiLines
-import com.dawray.edity.data.ExportFps
 import com.dawray.edity.data.SettingsStore
-import com.dawray.edity.data.StylePresets
 import com.dawray.edity.ui.components.GoldenButton
 import com.dawray.edity.ui.theme.EdityColors
 import kotlinx.coroutines.launch
@@ -68,9 +66,7 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
     val keys = remember {
         mutableStateMapOf<ApiKey, String>().apply { ApiKey.entries.forEach { put(it, store.key(it)) } }
     }
-    var styleId by remember { mutableStateOf(store.defaultStyleId) }
     var musicFolder by remember { mutableStateOf(store.prefs.musicFolderUri) }
-    var fps by remember { mutableStateOf(store.prefs.exportFps) }
     val context = LocalContext.current
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -108,9 +104,9 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp),
         ) {
-            Section("API keys") {
+            Section("Stock photos") {
                 Text(
-                    "Stored encrypted on this phone only.",
+                    "Your Unsplash key lets AI edits add matching photos. It is stored encrypted on this phone only and never leaves it except to ask Unsplash for photos.",
                     style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted,
                 )
                 ApiKey.entries.forEach { k ->
@@ -120,35 +116,9 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
             }
 
             Spacer(Modifier.height(16.dp))
-            Section("Default style") {
-                StylePresets.forEach { preset ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { styleId = preset.id }
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
-                            selected = styleId == preset.id,
-                            onClick = { styleId = preset.id },
-                            colors = RadioButtonDefaults.colors(
-                                selectedColor = EdityColors.Golden,
-                                unselectedColor = EdityColors.Muted,
-                            ),
-                        )
-                        Column {
-                            Text(preset.name, style = MaterialTheme.typography.titleMedium)
-                            Text(preset.blurb, style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted)
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
             Section("Music library") {
                 Text(
-                    "Pick the folder where you keep royalty-free tracks (for example from the YouTube Audio Library). Edity uses them from Phase 4.",
+                    "Pick the folder where you keep royalty-free tracks. AI edits choose music from it.",
                     style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted,
                 )
                 Spacer(Modifier.height(10.dp))
@@ -167,41 +137,12 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
-            Section("Export") {
-                Text(
-                    "Videos export as 1080p H.264 MP4 to your gallery.",
-                    style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted,
-                )
-                ExportFps.entries.forEach { option ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { fps = option }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
-                            selected = fps == option,
-                            onClick = { fps = option },
-                            colors = RadioButtonDefaults.colors(
-                                selectedColor = EdityColors.Golden,
-                                unselectedColor = EdityColors.Muted,
-                            ),
-                        )
-                        Text(option.label, style = MaterialTheme.typography.titleMedium)
-                    }
-                }
-            }
-
             Spacer(Modifier.height(24.dp))
             GoldenButton(
                 text = "Save",
                 onClick = {
                     store.saveKeys(keys.toMap())
-                    store.defaultStyleId = styleId
                     store.prefs.musicFolderUri = musicFolder
-                    store.prefs.exportFps = fps
                     scope.launch { snackbar.showSnackbar(EdiLines.keysSaved) }
                 },
             )
@@ -219,7 +160,7 @@ private fun Section(title: String, content: @Composable () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .background(EdityColors.Surface, RoundedCornerShape(20.dp))
+            .background(EdityColors.Surface, RoundedCornerShape(12.dp))
             .padding(18.dp),
     ) {
         Text(title, style = MaterialTheme.typography.titleLarge)
@@ -247,7 +188,7 @@ private fun KeyField(key: ApiKey, value: String, onChange: (String) -> Unit) {
                 )
             }
         },
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = EdityColors.Golden,
             unfocusedBorderColor = EdityColors.SurfaceHigh,

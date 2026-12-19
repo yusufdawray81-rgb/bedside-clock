@@ -2,7 +2,6 @@ package com.dawray.edity.extras
 
 import android.content.Context
 import android.net.Uri
-import com.dawray.edity.ai.Gemini
 import com.dawray.edity.audio.Bed
 import com.dawray.edity.data.ApiKey
 import com.dawray.edity.data.SettingsStore
@@ -73,11 +72,8 @@ class Extras(
         val spot = Photos.place(faces, plan.hook?.let { Layout.hookBox(it.top) }) ?: return emptyList()
         report(0.88f, "Picking photos to match what you said…")
 
-        val geminiKey = settings.key(ApiKey.Gemini)
-        val aiPicks = if (geminiKey.isBlank()) emptyList() else runCatching {
-            Gemini(geminiKey).photoKeywords(words.map { it.text }, count * 2).map { (i, q) -> PhotoPick(words[i], q) }
-        }.getOrDefault(emptyList())
-        val picks = Photos.spread(aiPicks + Photos.candidates(words), count, duration, skipBefore = plan.hook?.end ?: 0.0)
+        // Phase 3's on-device model will pick better words; for now, the transcript's nouns.
+        val picks = Photos.spread(Photos.candidates(words), count, duration, skipBefore = plan.hook?.end ?: 0.0)
 
         val box = spot.first
         val w = (box.width * outW).toInt()

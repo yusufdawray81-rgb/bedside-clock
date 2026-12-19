@@ -48,3 +48,15 @@ Small design choices made while building, newest last. The PRD (docs/PRD.md) win
 - **Levels.** Music sits 12 dB under the -14 LUFS speech for Dan Martell (style setting), ducks a further 8 dB while anyone speaks with 150 ms ramps, fades in over 0.3 s and out over 1.5 s.
 - **Photos.** Need an Unsplash key and internet. Gemini picks concrete words and search terms when a key is set; otherwise longer non-filler words are used. 2 to 4 photo moments per minute (style setting), never during the hook, at least 4 s apart, each shown 1.6 s. The photo box is the biggest spot in the safe zone clear of the face and hook that still leaves room for a caption line; captions move to that line while the photo shows. Photos are fetched already cropped to the box by Unsplash's image service, the download is reported to Unsplash as its rules ask, and the photographer is credited in the plan and on the preview screen.
 - **Sound effects.** Synthesised on the phone (no files or licences): a whoosh just before each zoom and a pop on each photo and on emphasis words that aren't already near an effect.
+
+## Redesign, phase 1 (2026-12-19)
+
+- **Whole app redesigned** after an interview with the owner: three tabs (Projects, AI editing, Normal editing), a Projects grid, and a timeline editor laid out like the owner's reference screenshots, in Edity's own look. Design rules live in `docs/DESIGN.md` (Quiet genre with Edi as the one character; near-black background, gold as the only accent).
+- **Style chips and "Edit it, Edi" are gone.** The AI tab runs the existing on-device pipeline with the default preset until phase 3 learns the owner's style from their reference videos.
+- **Reference videos are copied into app storage** (not linked), so they survive the original being deleted. Links from TikTok/Instagram/YouTube were ruled out with the owner: downloading from them breaks easily and goes against those apps' terms.
+- **Gemini removed.** No API keys except the optional Unsplash key. Phase 3 brings an on-device open model.
+- **The plan stays the single source of truth.** Timeline edits are pure functions in `edit/TimelineOps.kt` (unit-tested) and every committed plan goes into an undo history.
+- **Added sound is pre-mixed into one WAV** (`mix-*.wav`, AI music and effects plus the audio track), which preview and export both play next to the clips. Re-mixed after each change that affects sound; decoded audio is cached in memory so this is quick.
+- **Export is 1080p at up to 60 fps.** Frames are never invented: a 60 fps clip exports at 60, a 30 fps clip stays 30 (doubling frames adds file size, not smoothness).
+- **Known limit:** AI-placed zooms, title and photos sit at fixed times, so cutting before them shifts what they line up with. Phase 2 moves them with the cut.
+- **Portrait only**, so the editor never restarts mid-edit on rotation.

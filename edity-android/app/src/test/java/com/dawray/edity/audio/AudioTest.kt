@@ -54,4 +54,15 @@ class AudioTest {
         val audio = sine(rate, 1.0, 0.001) + sine(rate, 4.0, 0.3)
         assertTrue(Loudness.noiseFloorDb(audio, rate) < -55)
     }
+
+    @Test fun audioTrackClipsLandAtTheirStartWithFades() {
+        val rate = 1000
+        val song = FloatArray(5000) { 0.5f }
+        val clip = com.dawray.edity.plan.AudioClip("a", "u", "song", start = 1.0, `in` = 2.0, out = 3.0, fileDuration = 5.0, volume = 0.5)
+        val out = Bed.addClips(FloatArray(4000), listOf(clip to song), rate)
+        assertEquals(0f, out[999], 1e-6f)
+        assertEquals(0.25f, out[1500], 1e-6f)
+        assertTrue(out[1001] < 0.25f) // fading in
+        assertEquals(0f, out[2001], 1e-6f)
+    }
 }

@@ -1,0 +1,171 @@
+package com.dawray.edity.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import com.dawray.edity.data.Format
+import com.dawray.edity.edit.ProjectCard
+import com.dawray.edity.edit.Projects
+import com.dawray.edity.ui.components.Cover
+import com.dawray.edity.ui.components.Edi
+import com.dawray.edity.ui.components.EdiSays
+import com.dawray.edity.ui.components.GoldenButton
+import com.dawray.edity.ui.components.ReferenceRow
+import com.dawray.edity.ui.components.rememberVideoPicker
+import com.dawray.edity.ui.theme.EdityColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** AI editing tab: your reference videos, and one button that edits your clips. */
+@Composable
+fun AiEditingScreen(onEditClips: (List<String>) -> Unit, bottomPadding: Dp) {
+    val pick = rememberVideoPicker { uris -> onEditClips(uris.map { it.toString() }) }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = bottomPadding + 16.dp),
+    ) {
+        Text("AI editing", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp))
+        Text(
+            "Your style",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(start = 20.dp, top = 16.dp),
+        )
+        Text(
+            "Videos whose editing you love. I'll learn their captions, cuts, zooms and music from them.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = EdityColors.Muted,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
+        )
+        ReferenceRow(Modifier.fillMaxWidth())
+        Spacer(Modifier.height(32.dp))
+        Column(Modifier.padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Edi(size = 110.dp)
+            Spacer(Modifier.height(8.dp))
+            EdiSays("Pick your clips and I'll cut the pauses, add captions, zooms and music. Then fix anything you like on the timeline.")
+            Spacer(Modifier.height(20.dp))
+            GoldenButton("Edit my clips", onClick = pick)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Learning your exact style from the videos above comes in the next big update.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = EdityColors.Muted,
+            )
+        }
+    }
+}
+
+/** Normal editing tab: jump back into the last project or start a fresh one by hand. */
+@Composable
+fun NormalEditingScreen(onOpen: (String) -> Unit, bottomPadding: Dp) {
+    val context = LocalContext.current
+    val projects = remember { Projects(context) }
+    val scope = rememberCoroutineScope()
+    var last by remember { mutableStateOf<ProjectCard?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { last = withContext(Dispatchers.IO) { projects.cards().firstOrNull() } }
+    val pick = rememberVideoPicker { uris ->
+        creating = true
+        scope.launch {
+            val id = withContext(Dispatchers.IO) { runCatching { projects.create(uris.map { it.toString() }) }.getOrNull() }
+            creating = false
+            id?.let(onOpen)
+        }
+    }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = bottomPadding + 16.dp),
+    ) {
+        Text("Normal editing", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 20.dp, bottom = 16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Edi(size = 72.dp)
+            Spacer(Modifier.width(8.dp))
+            EdiSays("Let's edit. Pick up where you left off, or start fresh.", Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(24.dp))
+        last?.let { card ->
+            Text("Continue", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(EdityColors.Surface)
+                    .clickable { onOpen(card.id) }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Cover(card.cover, Modifier.width(72.dp))
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(card.name.ifBlank { "New project" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "${Format.time(card.duration)} · edited ${Format.age(System.currentTimeMillis(), card.updatedAt)} ago",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = EdityColors.Muted,
+                    )
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+        GoldenButton(if (creating) "Lining up your clips…" else "New edit", onClick = pick, enabled = !creating)
+    }
+}
+
+/** First launch: ask for reference videos. They can be added later from the AI editing tab too. */
+@Composable
+fun OnboardingScreen(onDone: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(EdityColors.Navy).safeDrawingPadding()) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Edi(size = 140.dp)
+            Spacer(Modifier.height(16.dp))
+            Text("Show me how you like it edited", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(horizontal = 24.dp))
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Add a few videos whose editing you love, from your gallery. I'll keep them here and learn their captions, cuts, zooms and music.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = EdityColors.Muted,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+            Spacer(Modifier.height(24.dp))
+            ReferenceRow(Modifier.fillMaxWidth())
+            Spacer(Modifier.height(32.dp))
+            Column(Modifier.padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                GoldenButton("Continue", onClick = onDone)
+                TextButton(onClick = onDone) { Text("Skip for now", color = EdityColors.Muted) }
+            }
+        }
+    }
+}

@@ -1,0 +1,142 @@
+package com.dawray.edity.ui.editor
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.dawray.edity.edit.BedRenderer
+import com.dawray.edity.edit.History
+import com.dawray.edity.edit.Projects
+import com.dawray.edity.plan.EditPlan
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** What's selected on the timeline. */
+sealed interface Selection {
+    data class Clip(val index: Int) : Selection
+    data class Sound(val id: String) : Selection
+}
+
+/**
+ * The editor's state: the plan being edited, undo history, the selection and
+ * the sound mix. Every committed change is saved straight away.
+ */
+class EditorState(
+    private val context: Context,
+    val projectId: String,
+    initial: EditPlan,
+    private val scope: CoroutineScope,
+) {
+    private val projects = Projects(context)
+    val dir = projects.dir(projectId)
+    private val history = History(initial)
+    private val bedRenderer = BedRenderer(context)
+    private val saveLock = Mutex()
+    private var bedJob: Job? = null
+
+    /** The plan on screen, including a drag that hasn't been let go yet. */
+    var plan by mutableStateOf(initial)
+        private set
+
+    /** The last plan that went into the undo history (what the player plays). */
+    var committed by mutableStateOf(initial)
+        private set
+
+    var selection by mutableStateOf<Selection?>(null)
+
+    /** Where the playhead is, in seconds of the finished video. */
+    var time by mutableDoubleStateOf(0.0)
+
+    /** The sound mix file in the project folder (music and the audio track), or null. */
+    var bed by mutableStateOf(initial.bed)
+        private set
+    var mixing by mutableStateOf(false)
+        private set
+
+    private var version by mutableIntStateOf(0)
+    val canUndo: Boolean get() { version; return history.canUndo }
+    val canRedo: Boolean get() { version; return history.canRedo }
+
+    /** Shows a change while a finger is still dragging. */
+    fun preview(next: EditPlan) {
+        plan = next
+    }
+
+    /** Keeps a change: undo history, save, and a new sound mix if the sound changed. */
+    fun commit(next: EditPlan) {
+        val before = committed
+        history.push(next)
+        apply(next, before)
+    }
+
+    /** Puts back the last committed plan (a drag that ended up where it started). */
+    fun cancelPreview() {
+        plan = committed
+    }
+
+    fun undo() = apply(history.undo(), committed)
+
+    fun redo() = apply(history.redo(), committed)
+
+    private fun apply(next: EditPlan, before: EditPlan) {
+        plan = next
+        committed = next
+        version++
+        // A selection that no longer exists is dropped.
+        when (val s = selection) {
+            is Selection.Clip -> if (s.index !in next.segments.indices) selection = null
+            is Selection.Sound -> if (next.audioClips.none { it.id == s.id }) selection = null
+            null -> {}
+        }
+        time = time.coerceIn(0.0, next.duration)
+        if (soundChanged(before, next)) remix()
+        save()
+    }
+
+    private fun soundChanged(a: EditPlan, b: EditPlan) =
+        a.segments != b.segments || a.audioClips != b.audioClips || a.music != b.music || a.sfx != b.sfx
+
+    private fun remix() {
+        bedJob?.cancel()
+        mixing = true
+        bedJob = scope.launch {
+            delay(250) // let quick taps settle into one mix
+            val target = committed
+            val mixed = withContext(Dispatchers.Default) { runCatching { bedRenderer.render(target, dir) }.getOrNull() }
+            if (mixed != null && committed === target) {
+                bed = mixed.bed
+                mixing = false
+                save()
+            } else if (committed === target) {
+                mixing = false
+            }
+        }
+    }
+
+    fun save() {
+        scope.launch(Dispatchers.IO) {
+            saveLock.withLock { projects.save(committed.copy(bed = bed), projectId) }
+        }
+    }
+
+    /** The plan exactly as export should see it. */
+    fun planForExport(): EditPlan = committed.copy(bed = bed)
+
+    fun markExported() = projects.markExported(projectId)
+
+    fun rename(name: String) {
+        val next = committed.copy(name = name.trim())
+        history.push(next)
+        apply(next, committed)
+    }
+
+    fun newSoundId(): String = "a${System.currentTimeMillis()}"
+}

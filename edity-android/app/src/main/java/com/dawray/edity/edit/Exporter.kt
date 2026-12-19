@@ -26,6 +26,7 @@ import androidx.media3.transformer.Transformer
 import com.dawray.edity.data.ExportFps
 import com.dawray.edity.plan.EditPlan
 import com.dawray.edity.render.CleanupAudioProcessor
+import com.dawray.edity.render.VolumeAudioProcessor
 import com.dawray.edity.render.ZoomEffect
 import com.dawray.edity.render.captionEffect
 import kotlinx.coroutines.Dispatchers
@@ -57,7 +58,7 @@ fun segmentItem(plan: EditPlan, index: Int): MediaItem {
 @OptIn(UnstableApi::class)
 class Exporter(private val context: Context) {
 
-    suspend fun export(plan: EditPlan, dir: File?, fps: ExportFps, onProgress: (Float) -> Unit): Uri {
+    suspend fun export(plan: EditPlan, dir: File?, fps: ExportFps = ExportFps.Fps60, onProgress: (Float) -> Unit): Uri {
         val out = File(context.cacheDir, "export-${System.currentTimeMillis()}.mp4")
         try {
             render(plan, dir, fps, out, onProgress)
@@ -79,7 +80,10 @@ class Exporter(private val context: Context) {
                 if (plan.zooms.isNotEmpty()) add(ZoomEffect(plan))
                 if (plan.captions != null || plan.hook != null || plan.overlays.isNotEmpty()) add(captionEffect(context, plan, dir, w, h))
             }
-            val audioEffects = listOfNotNull(plan.audio?.let { CleanupAudioProcessor(it) })
+            val audioEffects = listOfNotNull(
+                plan.audio?.let { CleanupAudioProcessor(it) },
+                plan.videoVolume.takeIf { it != 1.0 }?.let { VolumeAudioProcessor(it) },
+            )
             val items = plan.segments.indices.map { i ->
                 EditedMediaItem.Builder(segmentItem(plan, i))
                     .setEffects(Effects(audioEffects, videoEffects))

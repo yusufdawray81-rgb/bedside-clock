@@ -1,12 +1,9 @@
 package com.dawray.edity.edit
 
 import android.app.Application
-import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.dawray.edity.ai.Gemini
-import com.dawray.edity.data.ApiKey
 import com.dawray.edity.data.EdiLines
 import com.dawray.edity.data.SettingsStore
 import com.dawray.edity.data.presetById
@@ -114,12 +111,8 @@ class EditJob(app: Application) : AndroidViewModel(app) {
 
         report(Step.Look, 0.82f, "Finding your face so nothing covers it…")
         val faces = sources.associate { it.id to FaceFinder.find(ctx, Uri.parse(it.uri), it.duration) }
-        val key = SettingsStore(ctx).key(ApiKey.Gemini)
-        val aiHook = if (key.isBlank()) null else {
-            report(Step.Look, 0.84f, "Asking Gemini for a scroll-stopping title…")
-            // Offline or rate-limited: fall back to the opening words.
-            runCatching { Gemini(key).hookTitle(LookBuilder.transcript(cut)) }.getOrNull()
-        }
+        // Phase 3: the on-device model writes the title. Until then, the opening words.
+        val aiHook: String? = null
         val style = presetById(styleId)
         val looked = LookBuilder.apply(cut, style, audio, faces, aiHook)
 
@@ -132,13 +125,5 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         return projects.save(plan, id)
     }
 
-    private fun durationOf(uri: Uri): Double {
-        val r = MediaMetadataRetriever()
-        return try {
-            r.setDataSource(getApplication(), uri)
-            (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000.0
-        } finally {
-            r.release()
-        }
-    }
+    private fun durationOf(uri: Uri): Double = Projects.durationOf(getApplication(), uri)
 }

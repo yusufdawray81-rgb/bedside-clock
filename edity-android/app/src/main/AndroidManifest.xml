@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Only used to download the free speech model once, and (later phases) Gemini and Unsplash. -->
+    <!-- Only used to download the free on-device models once, and Unsplash photos if you add a key. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Saving exports to the gallery on Android 9 and older. -->
     <uses-permission
@@ -19,6 +19,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:windowSoftInputMode="adjustResize"
+            android:screenOrientation="portrait"
             android:theme="@style/Theme.Edity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

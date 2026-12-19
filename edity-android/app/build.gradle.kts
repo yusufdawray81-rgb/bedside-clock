@@ -15,7 +15,7 @@ android {
         targetSdk = 35
         // Each CI build gets a higher number, so Android treats it as an update.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "0.4.0-phase4"
+        versionName = "0.5.0-redesign1"
 
         ndk {
             // Phones from the last decade are 64-bit ARM; one ABI keeps the APK and CI build small.

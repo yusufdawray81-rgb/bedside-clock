@@ -33,7 +33,5 @@ class SettingsStore(context: Context) {
 }
 
 enum class ApiKey(val prefName: String, val label: String, val hint: String, val optional: Boolean) {
-    Gemini("gemini", "Gemini API key", "Free key from Google AI Studio", false),
-    Unsplash("unsplash", "Unsplash access key", "Free key from unsplash.com/developers", false),
-    Groq("groq", "Groq API key", "Optional, for faster transcripts", true),
+    Unsplash("unsplash", "Unsplash access key", "Free key from unsplash.com/developers, for stock photos", true),
 }

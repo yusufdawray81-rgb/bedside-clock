@@ -1,5 +1,6 @@
 package com.dawray.edity.audio
 
+import com.dawray.edity.plan.AudioClip
 import com.dawray.edity.plan.SfxCue
 import java.io.DataOutputStream
 import java.io.File
@@ -78,6 +79,33 @@ object Bed {
             for (j in sound.indices) {
                 val k = at + j
                 if (k in 0 until n) out[k] += sound[j] * sfxGain
+            }
+        }
+        for (i in out.indices) out[i] = out[i].coerceIn(-0.98f, 0.98f)
+        return out
+    }
+
+    /**
+     * Adds the sounds from the audio track on top of [out] (all at [RATE]).
+     * Each sound gets a 20 ms fade at both ends so cuts don't click.
+     */
+    fun addClips(out: FloatArray, clips: List<Pair<AudioClip, FloatArray>>, rate: Int = RATE): FloatArray {
+        val fade = (0.02 * rate).toInt().coerceAtLeast(1)
+        for ((clip, samples) in clips) {
+            if (samples.isEmpty()) continue
+            val from = (clip.`in` * rate).toInt()
+            val len = (clip.length * rate).toInt()
+            val at = (clip.start * rate).toInt()
+            val gain = clip.volume.toFloat()
+            for (j in 0 until len) {
+                val k = at + j
+                if (k >= out.size) break
+                val src = from + j
+                if (k < 0 || src >= samples.size) continue
+                var g = gain
+                if (j < fade) g *= j.toFloat() / fade
+                if (len - j < fade) g *= (len - j).toFloat() / fade
+                out[k] += samples[src] * g
             }
         }
         for (i in out.indices) out[i] = out[i].coerceIn(-0.98f, 0.98f)

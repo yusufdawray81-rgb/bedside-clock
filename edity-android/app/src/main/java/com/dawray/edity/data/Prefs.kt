@@ -37,9 +37,27 @@ class AppPrefs(private val store: KeyValueStore) {
         get() = ExportFps.entries.firstOrNull { it.name == store.getString(KEY_FPS) } ?: ExportFps.Fps60
         set(value) = store.putString(KEY_FPS, value.name)
 
+    /** True once the first-launch screen (add reference videos) has been seen. */
+    var onboarded: Boolean
+        get() = store.getString(KEY_ONBOARDED) == "1"
+        set(value) = store.putString(KEY_ONBOARDED, if (value) "1" else "0")
+
+    var projectSort: ProjectSort
+        get() = ProjectSort.entries.firstOrNull { it.name == store.getString(KEY_SORT) } ?: ProjectSort.Edited
+        set(value) = store.putString(KEY_SORT, value.name)
+
     private companion object {
+        const val KEY_ONBOARDED = "onboarded"
+        const val KEY_SORT = "project_sort"
         const val KEY_STYLE = "default_style"
         const val KEY_MUSIC = "music_folder"
         const val KEY_FPS = "export_fps"
     }
+}
+
+/** How the Projects grid is ordered. */
+enum class ProjectSort(val label: String) {
+    Edited("Last edited"),
+    Newest("Newest first"),
+    Name("Name"),
 }

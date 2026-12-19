@@ -17,15 +17,32 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dawray.edity.R
 
-/** Design tokens from the PRD ("Screens and design"). */
+/**
+ * Design tokens from docs/DESIGN.md: one near-black background, one gold
+ * accent. Everything else is ink or grey. (Old names kept: "Navy" is now the
+ * background and "Cream" the text colour.)
+ */
 object EdityColors {
-    val Navy = Color(0xFF0E1A33)
-    val Surface = Color(0xFF17264A)
-    val SurfaceHigh = Color(0xFF213461)
+    val Navy = Color(0xFF0B0D12)
+    val Surface = Color(0xFF161A22)
+    val SurfaceHigh = Color(0xFF232935)
+    val Line = Color(0xFF2E3542)
     val Golden = Color(0xFFF5B82E)
+    /** Edi's glow only. */
     val Orange = Color(0xFFFF8A3D)
-    val Cream = Color(0xFFFFF6E5)
-    val Muted = Color(0xFFA9B4CC)
+    val Cream = Color(0xFFF4F1EA)
+    val Muted = Color(0xFF8A93A3)
+    val Danger = Color(0xFFFF6B5E)
+}
+
+/** One spacing scale and one corner radius, used everywhere. */
+object EditySpace {
+    val xs = 4.dp
+    val s = 8.dp
+    val m = 16.dp
+    val l = 24.dp
+    val xl = 32.dp
+    val radius = 12.dp
 }
 
 @OptIn(ExperimentalTextApi::class)
@@ -68,8 +85,9 @@ private val EdityColorScheme = darkColorScheme(
 )
 
 private val EdityShapes = Shapes(
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(20.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(12.dp),
 )
 
 @Composable

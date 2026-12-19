@@ -14,13 +14,16 @@ import kotlinx.serialization.json.Json
 @Serializable
 data class EditPlan(
     val version: Int = 1,
+    /** The project's name, shown on the Projects grid. */
+    val name: String = "",
     val aspect: String = "9:16",
-    val styleId: String,
+    /** Style preset the AI edit used; "manual" for projects made by hand. */
+    val styleId: String = "manual",
     val sources: List<Source>,
     /** The parts of the sources that are kept, in play order. */
     val segments: List<Segment>,
     /** Every transcribed word, in source time. Removed words have a [Word.cut] reason. */
-    val words: List<Word>,
+    val words: List<Word> = emptyList(),
     /** Hook title at the top for the first 3 s (output time). Null until written. */
     val hook: Hook? = null,
     val captions: Captions? = null,
@@ -33,6 +36,10 @@ data class EditPlan(
     val sfx: List<SfxCue> = emptyList(),
     /** File (in the project folder) with music and sound effects pre-mixed; played next to the speech. */
     val bed: String? = null,
+    /** Sound the owner added on the audio track (music, voice, effects), on the output timeline. */
+    val audioClips: List<AudioClip> = emptyList(),
+    /** Volume of the clips' own sound, 0 (muted) to 1. */
+    val videoVolume: Double = 1.0,
 ) {
     /** Length of the finished video. */
     val duration: Double get() = segments.sumOf { it.out - it.`in` }
@@ -138,3 +145,22 @@ data class Music(
 
 @Serializable
 data class SfxCue(val file: String, val t: Double)
+
+/** A piece of sound placed on the audio track. Times in seconds. */
+@Serializable
+data class AudioClip(
+    val id: String,
+    val uri: String,
+    val name: String,
+    /** Where it starts on the finished video's timeline. */
+    val start: Double,
+    /** The part of the file that plays. */
+    val `in`: Double,
+    val out: Double,
+    /** Full length of the file, so trimming can't go past it. */
+    val fileDuration: Double,
+    val volume: Double = 1.0,
+) {
+    val length: Double get() = out - `in`
+    val end: Double get() = start + length
+}

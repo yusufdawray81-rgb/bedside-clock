@@ -106,3 +106,27 @@ class CleanupAudioProcessor(private val fx: AudioFx) : BaseAudioProcessor() {
         channels = emptyList()
     }
 }
+
+/** Turns the clips' own sound up or down (0 = muted). */
+@OptIn(UnstableApi::class)
+class VolumeAudioProcessor(private val gain: Double) : BaseAudioProcessor() {
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
+            throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+        }
+        return inputAudioFormat
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val input = inputBuffer.order(ByteOrder.nativeOrder())
+        val size = input.remaining()
+        if (size == 0) return
+        val out = replaceOutputBuffer(size).order(ByteOrder.nativeOrder())
+        if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
+            while (input.remaining() >= 4) out.putFloat((input.getFloat() * gain).toFloat().coerceIn(-1f, 1f))
+        } else {
+            while (input.remaining() >= 2) out.putShort((input.getShort() * gain).toInt().coerceIn(-32768, 32767).toShort())
+        }
+        out.flip()
+    }
+}
