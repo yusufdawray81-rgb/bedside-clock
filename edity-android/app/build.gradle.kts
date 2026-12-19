@@ -15,7 +15,7 @@ android {
         targetSdk = 35
         // Each CI build gets a higher number, so Android treats it as an update.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "0.6.0-redesign2"
+        versionName = "0.7.0-redesign3"
 
         ndk {
             // Phones from the last decade are 64-bit ARM; one ABI keeps the APK and CI build small.
@@ -85,6 +85,10 @@ dependencies {
     implementation("com.google.mlkit:face-detection:16.1.7")
     // On-device person cutout for photos (model bundled, works offline).
     implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
+    // Reading caption text in reference videos (bundled model, works offline).
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Runs Edi's brain (an open language model) on the phone.
+    implementation("com.google.mediapipe:tasks-genai:0.10.24")
 
     val media3 = "1.5.1"
     implementation("androidx.media3:media3-exoplayer:$media3")

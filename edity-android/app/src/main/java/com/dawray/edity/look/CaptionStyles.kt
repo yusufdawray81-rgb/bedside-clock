@@ -13,6 +13,10 @@ data class CaptionStyle(
     val uppercase: Boolean = false,
     /** Letter size as a fraction of the frame width. */
     val size: Float = 0.075f,
+    /** One of the Text tool's fonts. */
+    val font: String = "classic",
+    /** Most words shown at once. */
+    val maxWords: Int = Captions.MAX_WORDS,
 )
 
 object CaptionStyles {
@@ -30,4 +34,41 @@ object CaptionStyles {
     )
 
     fun byId(id: String?): CaptionStyle = all.firstOrNull { it.id == id } ?: all.first()
+
+    /** The style a plan's captions use: a learned look if there is one, else the preset. */
+    fun of(captions: com.dawray.edity.plan.Captions?): CaptionStyle =
+        captions?.look?.let(::from) ?: byId(captions?.preset)
+
+    fun from(look: com.dawray.edity.plan.CaptionLook): CaptionStyle = CaptionStyle(
+        id = CUSTOM,
+        name = "Mine",
+        text = color(look.text, WHITE),
+        active = color(look.active, GOLD),
+        outline = look.outline,
+        box = look.box?.let { color(it, BLACK) and 0xE6FFFFFF.toInt() },
+        uppercase = look.uppercase,
+        size = look.size.toFloat().coerceIn(0.035f, 0.11f),
+        font = look.font,
+        maxWords = look.maxWords.coerceIn(1, 6),
+    )
+
+    /** A preset's look in learned-look form, so a chosen preset can be remembered. */
+    fun toLook(style: CaptionStyle): com.dawray.edity.plan.CaptionLook = com.dawray.edity.plan.CaptionLook(
+        text = hex(style.text),
+        active = hex(style.active),
+        outline = style.outline,
+        box = style.box?.let(::hex),
+        uppercase = style.uppercase,
+        size = style.size.toDouble(),
+        font = style.font,
+        maxWords = style.maxWords,
+    )
+
+    const val CUSTOM = "custom"
+
+    /** "#RRGGBB" to opaque ARGB. */
+    fun color(hex: String, fallback: Int): Int =
+        hex.removePrefix("#").takeIf { it.length == 6 }?.toLongOrNull(16)?.let { (0xFF000000L or it).toInt() } ?: fallback
+
+    fun hex(argb: Int): String = "#%06X".format(argb and 0xFFFFFF)
 }

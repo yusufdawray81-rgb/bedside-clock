@@ -315,7 +315,7 @@ fun CaptionsSheet(
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val groups = remember(plan.words, plan.segments) { Captions.groups(Timeline(plan).words()) }
+    val groups = remember(plan.words, plan.segments, plan.captions) { Captions.groups(Timeline(plan).words(), CaptionStyles.of(plan.captions).maxWords) }
     var editing by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var y by remember { mutableStateOf(plan.captions?.y ?: 0.66) }
     ModalBottomSheet(
@@ -326,7 +326,8 @@ fun CaptionsSheet(
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             SheetTitle("Captions", onDismiss)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CaptionStyles.all.forEach { s -> Chip(s.name, plan.captions?.preset == s.id, { onStyle(s.id) }) }
+                if (plan.captions?.look != null) Chip("Mine", true, {})
+                CaptionStyles.all.forEach { s -> Chip(s.name, plan.captions?.look == null && plan.captions?.preset == s.id, { onStyle(s.id) }) }
             }
             Spacer(Modifier.height(8.dp))
             LabeledSlider("Position", y.toFloat(), 0.15f..0.9f) { y = it.toDouble() }

@@ -31,9 +31,10 @@ class OverlayPainter(
     private val dir: File? = null,
     private val layerPainter: LayerPainter = LayerPainter(context, dir),
 ) {
-    private val groups = if (plan.captions == null) emptyList() else Captions.groups(Timeline(plan).words())
+    private val captionStyle = CaptionStyles.of(plan.captions)
+    private val groups = if (plan.captions == null) emptyList() else Captions.groups(Timeline(plan).words(), captionStyle.maxWords)
     private val captionsY = plan.captions?.y ?: 0.66
-    private val captionStyle = CaptionStyles.byId(plan.captions?.preset)
+    private val captionFont: Typeface = layerPainter.typeface(captionStyle.font)
     private val hook = plan.hook
 
     private val typeface: Typeface = run {
@@ -107,6 +108,8 @@ class OverlayPainter(
         val style = captionStyle
         val size = width * style.size
         val maxWidth = width * (Layout.SAFE.right - Layout.SAFE.left).toFloat()
+        fill.typeface = captionFont
+        stroke.typeface = captionFont
         fill.textSize = size
         val texts = g.words.map { if (style.uppercase) it.text.uppercase() else it.text }
         var widths = texts.map { fill.measureText(it) }
@@ -148,6 +151,8 @@ class OverlayPainter(
             fill.clearShadowLayer()
             x += widths[i] + fill.measureText(" ")
         }
+        fill.typeface = typeface
+        stroke.typeface = typeface
         canvas.restore()
     }
 

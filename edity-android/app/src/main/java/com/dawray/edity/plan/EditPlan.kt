@@ -82,7 +82,7 @@ data class Hook(
     val end: Double = 3.0,
     /** Top edge as a fraction of the frame height. */
     val top: Double = 0.15,
-    /** "gemini" or "transcript" (offline fallback). */
+    /** "edi" (on-device model), "transcript" (offline fallback) or "gemini" (old projects). */
     val source: String = "transcript",
 )
 
@@ -92,6 +92,26 @@ data class Captions(
     val preset: String = "bold-white-gold",
     /** Centre of the caption line as a fraction of the frame height. */
     val y: Double = 0.66,
+    /** A look learned from the owner's reference videos; wins over [preset] when set. */
+    val look: CaptionLook? = null,
+)
+
+/** Caption look learned from reference videos. Colours are "#RRGGBB". */
+@Serializable
+data class CaptionLook(
+    val text: String = "#FFFFFF",
+    /** Colour of the word being said right now. */
+    val active: String = "#F5B82E",
+    val outline: Boolean = true,
+    /** Colour of a box behind the line, or null for none. */
+    val box: String? = null,
+    val uppercase: Boolean = false,
+    /** Letter size as a fraction of the frame width. */
+    val size: Double = 0.075,
+    /** One of the Text tool's fonts. */
+    val font: String = "classic",
+    /** Most words shown at once. */
+    val maxWords: Int = 3,
 )
 
 @Serializable
@@ -197,6 +217,8 @@ data class Layer(
     val file: String = "",
     /** Picture width / height. */
     val aspect: Double = 1.0,
+    /** Photographer credit for stock photos ("Photo by X on Unsplash"). */
+    val credit: String = "",
 ) {
     val length: Double get() = end - start
 

@@ -7,6 +7,13 @@ import androidx.lifecycle.viewModelScope
 import com.dawray.edity.data.EdiLines
 import com.dawray.edity.data.SettingsStore
 import com.dawray.edity.data.presetById
+import com.dawray.edity.ai.Brain
+import com.dawray.edity.ai.Prompts
+import com.dawray.edity.extras.PhotoPick
+import com.dawray.edity.look.Timeline
+import com.dawray.edity.plan.Captions
+import com.dawray.edity.style.StyleProfile
+import com.dawray.edity.style.StyleStore
 import com.dawray.edity.extras.Extras
 import com.dawray.edity.look.LookBuilder
 import com.dawray.edity.render.FaceFinder
@@ -26,6 +33,7 @@ import kotlinx.coroutines.withContext
 /** The steps shown on the Editing screen, in order. */
 enum class Step(val label: String) {
     Model("Getting my ears ready"),
+    Style("Studying your reference videos"),
     Merge("Lining up your clips"),
     Transcribe("Listening to every word"),
     Cut("Cutting pauses, ums and retakes"),
@@ -83,7 +91,19 @@ class EditJob(app: Application) : AndroidViewModel(app) {
                 )
             }
         }
-        val base = if (needsDownload) 0.25f else 0f
+        var base = if (needsDownload) 0.25f else 0f
+
+        // Your style: study any new reference videos first.
+        val styles = StyleStore(ctx)
+        val learnedNow = if (styles.needsLearning()) {
+            val from = base
+            base += 0.2f
+            runCatching { styles.learn { p, line -> report(Step.Style, from + p * 0.2f, line) } }.getOrNull()
+        } else {
+            null
+        }
+        val profile: StyleProfile? = (learnedNow ?: styles.load())?.takeIf { it.learned }
+        val brain = Brain(ctx)
 
         report(Step.Merge, base)
         val sources = clips.mapIndexed { i, uri -> Source("c${i + 1}", uri, durationOf(Uri.parse(uri))) }
@@ -107,22 +127,53 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         }
 
         report(Step.Cut, 0.8f)
-        val cut = CleanCut.plan(styleId, sources, words)
+        val cut = CleanCut.plan(
+            if (profile != null) StyleProfile.ID else styleId,
+            sources,
+            words,
+            CleanCut.Settings(maxSilence = profile?.maxSilence ?: 0.4),
+        )
 
         report(Step.Look, 0.82f, "Finding your face so nothing covers it…")
         val faces = sources.associate { it.id to FaceFinder.find(ctx, Uri.parse(it.uri), it.duration) }
-        // Phase 3: the on-device model writes the title. Until then, the opening words.
-        val aiHook: String? = null
-        val style = presetById(styleId)
-        val looked = LookBuilder.apply(cut, style, audio, faces, aiHook)
+        // Edi's brain (if downloaded) writes the title; otherwise the opening words.
+        val aiHook = if (brain.isReady) {
+            report(Step.Look, 0.83f, "Thinking up a title (this takes a moment on the phone)…")
+            brain.ask(Prompts.hook(LookBuilder.transcript(cut), profile), temperature = 0.6f)?.let(Prompts::readHook)
+        } else {
+            null
+        }
+        val style = profile?.preset() ?: presetById(styleId)
+        var looked = LookBuilder.apply(cut, style, audio, faces, aiHook)
+        if (profile != null) {
+            looked = looked.copy(
+                captions = Captions(look = profile.caption, y = profile.captionY.coerceIn(0.15, 0.88)),
+                zooms = if (profile.zoomsPerMinute < 0.5) emptyList() else looked.zooms,
+                grade = profile.grade,
+            )
+        }
 
         val projects = Projects(ctx)
         val id = projects.newId()
         val dir = projects.dir(id)
+        val picker: ((List<com.dawray.edity.look.TimedWord>, Int) -> List<PhotoPick>?)? = if (brain.isReady) {
+            { words, count ->
+                report(Step.Extras, 0.87f, "Choosing photo moments…")
+                brain.ask(Prompts.photos(words, count))?.let(Prompts::readPhotos)?.mapNotNull { (word, search) ->
+                    val key = word.lowercase().filter { it.isLetterOrDigit() }
+                    words.firstOrNull { it.text.lowercase().filter { c -> c.isLetterOrDigit() } == key }?.let { PhotoPick(it, search) }
+                }?.takeIf { it.isNotEmpty() }
+            }
+        } else {
+            null
+        }
         val plan = Extras(ctx, settings = SettingsStore(ctx), report = { p, line -> report(Step.Extras, p, line) })
-            .add(looked, style, faces, dir, seed = id.toLong())
+            .add(looked, style, faces, dir, seed = id.toLong(), music = profile?.music ?: true, picker = picker)
+        brain.close()
         report(Step.Save, 0.98f)
-        return projects.save(plan, id)
+        val saved = projects.save(plan, id)
+        styles.rememberAiEdit(dir, plan)
+        return saved
     }
 
     private fun durationOf(uri: Uri): Double = Projects.durationOf(getApplication(), uri)

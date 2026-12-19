@@ -20,7 +20,7 @@ data class FaceInfo(
 /**
  * Phase 3 "Look": turns a clean-cut plan into one with emphasis words, zooms,
  * caption and hook placement, the hook title and audio levels. Pure Kotlin:
- * the Android parts (speech audio, face detection, Gemini) are passed in.
+ * the Android parts (speech audio, face detection, Edi's on-device model) are passed in.
  */
 object LookBuilder {
     const val SAMPLE_RATE = 16_000
@@ -31,7 +31,7 @@ object LookBuilder {
         /** 16 kHz mono speech audio per source id. */
         audio: Map<String, FloatArray>,
         faces: Map<String, FaceInfo?>,
-        /** From Gemini when online; null falls back to the transcript. */
+        /** From Edi's on-device model; null falls back to the transcript. */
         aiHook: String?,
     ): EditPlan {
         val (outW, outH) = if (style.aspect == "16:9") 1920 to 1080 else 1080 to 1920
@@ -56,7 +56,7 @@ object LookBuilder {
         val words = timeline.words()
         val hookText = aiHook?.let { HookText.tidy(it) } ?: HookText.fallback(words)
         val hook = hookText?.let {
-            Hook(it, start = 0.0, end = minOf(3.0, timeline.duration), top = placement.hookTop, source = if (aiHook != null && HookText.tidy(aiHook) != null) "gemini" else "transcript")
+            Hook(it, start = 0.0, end = minOf(3.0, timeline.duration), top = placement.hookTop, source = if (aiHook != null && HookText.tidy(aiHook) != null) "edi" else "transcript")
         }
         val zooms = Zooms.plan(
             words = words,
@@ -91,6 +91,6 @@ object LookBuilder {
         )
     }
 
-    /** The transcript sent to Gemini: kept words only, in play order. */
+    /** The transcript given to the on-device model: kept words only, in play order. */
     fun transcript(plan: EditPlan): String = Timeline(plan).words().joinToString(" ") { it.text }
 }

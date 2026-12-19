@@ -71,3 +71,14 @@ Small design choices made while building, newest last. The PRD (docs/PRD.md) win
 - **Cutout** uses ML Kit selfie segmentation on the phone. Works for people only; Edi says so if no person is found.
 - **Voiceover** records AAC on the phone and lands on the audio track. Sound effects stay synthesised (no files, no licences).
 - **Edi the buddy** gives rule-based tips from the plan (no model yet) and runs small jobs: remove pauses, clean sound, captions, add a title. Phase 3 swaps the tips for the on-device model.
+
+## Redesign, phase 3 (2026-12-19)
+
+- **Edi's brain is Qwen 2.5 1.5B Instruct** (Apache 2.0), run by Google's MediaPipe LLM runtime from the `litert-community` Hugging Face page (8-bit, 1.6 GB, 1280-token window). Gemma 3 1B was the first choice but its download needs a Hugging Face account and licence click; Qwen is the same kind of open on-device model with no login. Downloaded only when the owner taps Download (resumes if cut off, checks free space, warns on mobile data). MediaPipe's newer LiteRT-LM needs Kotlin 2.3, so the older stable `tasks-genai` is used for now.
+- **Not retrained.** As agreed with the owner, Edi adapts instead: the learned style and the owner's latest fixes go into every request. Every answer is checked strictly (titles 3 to 8 words, known commands only, photo words that exist in the transcript); anything else falls back to the offline rules, so the model can never break an edit.
+- **Learning from reference videos** happens on the phone: frames every 1/3 s for cuts and punch-ins (frame differences and a best-fit zoom), ML Kit text recognition once a second for captions (the text that keeps coming back at the same height; colours read from the pixels, highlighted word, outline, box, size, words per line), the sound for a music bed (are the gaps between words filled?) and its tempo, and the average colour. Each video is measured once and cached; the style is the median across videos.
+- **Fonts can't be identified from a video**, so the learned look picks the closest of Edity's fonts by stroke weight.
+- **Learning from fixes** happens after each export of an AI edit: whatever changed since the AI's version (caption look or position, zooms, photos, cutting, colour, music, title) moves the style 35% of the way towards it and is noted. The baseline then moves to the export, so nothing is counted twice.
+- **Ask Edi** understands common requests with word rules first (instant, offline) and asks the brain only when the rules don't match.
+- **Stock photos in the editor** come from Unsplash with the owner's key; the photographer is credited on the layer.
+- Safety pass: see `docs/SAFETY.md`.

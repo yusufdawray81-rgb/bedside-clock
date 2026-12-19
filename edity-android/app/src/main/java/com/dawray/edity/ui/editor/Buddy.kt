@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -25,7 +26,17 @@ import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -77,8 +88,16 @@ fun BuddySheet(
     onCleanSound: () -> Unit,
     onCaptions: () -> Unit,
     onTitle: () -> Unit,
+    onAsk: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var request by remember { mutableStateOf("") }
+    fun send() {
+        val text = request.trim()
+        if (text.isEmpty()) return
+        onDismiss()
+        onAsk(text)
+    }
     val tip = remember(plan) { EdiTips.tips(plan).first() }
     val jobs = listOf(
         BuddyJob("Remove pauses", "Cut the quiet gaps between sentences", Icons.Rounded.ContentCut, onRemovePauses),
@@ -87,13 +106,30 @@ fun BuddySheet(
         BuddyJob("Add a title", "Big text in the first seconds", Icons.Rounded.TextFields, onTitle),
     )
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = EdityColors.Surface) {
-        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding().imePadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Edi(size = 64.dp)
                 Spacer(Modifier.size(8.dp))
                 EdiSays(tip, Modifier.weight(1f))
             }
             Spacer(Modifier.height(16.dp))
+            OutlinedTextField(
+                value = request,
+                onValueChange = { request = it.take(200) },
+                placeholder = { Text("Ask Edi, like \u201Cbigger captions\u201D", color = EdityColors.Muted) },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { send() }),
+                trailingIcon = {
+                    IconButton(onClick = { send() }, enabled = request.isNotBlank()) {
+                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Ask", tint = if (request.isNotBlank()) EdityColors.Golden else EdityColors.Muted)
+                    }
+                },
+                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = EdityColors.Golden, unfocusedBorderColor = EdityColors.Line, cursorColor = EdityColors.Golden),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(12.dp))
             jobs.forEach { job ->
                 Row(
                     Modifier

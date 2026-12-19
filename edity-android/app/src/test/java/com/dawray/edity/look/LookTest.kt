@@ -148,11 +148,11 @@ class LookBuilderTest {
         assertEquals(-14.0 - plan.audio!!.measuredLufs!!, plan.audio!!.gainDb, 1e-9)
     }
 
-    @Test fun usesGeminiHookWhenValid() {
+    @Test fun usesModelHookWhenValid() {
         val words = "Hello there everyone welcome back to the channel".split(" ").mapIndexed { i, t -> Word("a", 0.5 + i * 0.4, 0.3, t) }
         val base = CleanCut.plan("x", listOf(Source("a", "u", 6.0)), words)
         val style = com.dawray.edity.data.presetById("x")
-        assertEquals("gemini", LookBuilder.apply(base, style, emptyMap(), emptyMap(), "The habit nobody talks about").hook!!.source)
+        assertEquals("edi", LookBuilder.apply(base, style, emptyMap(), emptyMap(), "The habit nobody talks about").hook!!.source)
         // An over-long AI title falls back to the transcript.
         assertEquals("transcript", LookBuilder.apply(base, style, emptyMap(), emptyMap(), "one two three four five six seven eight nine ten").hook!!.source)
     }

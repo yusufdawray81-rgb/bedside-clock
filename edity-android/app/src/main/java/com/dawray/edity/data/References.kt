@@ -11,7 +11,7 @@ data class Reference(val file: File, val cover: File?)
 
 /**
  * The videos the owner wants Edity to learn their editing style from.
- * Phase 1 only keeps them; Phase 3 studies them on the phone.
+ * style/StyleStore studies them on the phone.
  */
 class References(private val context: Context) {
     private val root = File(context.filesDir, "references").apply { mkdirs() }
@@ -32,6 +32,8 @@ class References(private val context: Context) {
     fun remove(ref: Reference) {
         ref.file.delete()
         ref.cover?.delete()
+        // What was measured in it (see style/StyleStore).
+        File(root, ref.file.nameWithoutExtension + ".json").delete()
     }
 
     private fun writeCover(video: File) {

@@ -23,19 +23,28 @@ class Extras(
     private val settings: SettingsStore,
     private val report: (Float, String) -> Unit,
 ) {
-    fun add(plan: EditPlan, style: StylePreset, faces: Map<String, FaceInfo?>, dir: File, seed: Long): EditPlan {
+    fun add(
+        plan: EditPlan,
+        style: StylePreset,
+        faces: Map<String, FaceInfo?>,
+        dir: File,
+        seed: Long,
+        music: Boolean = true,
+        /** Edi's brain picking photo moments; null (or a null answer) uses the offline guess. */
+        picker: ((List<com.dawray.edity.look.TimedWord>, Int) -> List<PhotoPick>?)? = null,
+    ): EditPlan {
         val (outW, outH) = if (plan.aspect == "16:9") 1920 to 1080 else 1080 to 1920
         val outFaces = faces.values.filterNotNull().map { Layout.toOutput(it.box, it.frameW, it.frameH, outW, outH) }
 
         // Music.
-        val track = settings.prefs.musicFolderUri?.let { folder ->
+        val track = settings.prefs.musicFolderUri?.takeIf { music }?.let { folder ->
             report(0.86f, "Flicking through your music…")
             val tracks = MusicLibrary(context).tracks(folder) { name -> report(0.87f, "Learning the beat of $name…") }
             MusicPick.choose(tracks, style.musicMood, seed)
         }
 
         // Photos.
-        val photos = runCatching { photos(plan, style, outFaces, dir, outW, outH) }.getOrDefault(emptyList())
+        val photos = runCatching { photos(plan, style, outFaces, dir, outW, outH, picker) }.getOrDefault(emptyList())
 
         var result = ExtrasBuilder.apply(plan, style, track, photos, outFaces)
 
@@ -62,7 +71,15 @@ class Extras(
         return result
     }
 
-    private fun photos(plan: EditPlan, style: StylePreset, faces: List<com.dawray.edity.look.Box>, dir: File, outW: Int, outH: Int): List<FetchedPhoto> {
+    private fun photos(
+        plan: EditPlan,
+        style: StylePreset,
+        faces: List<com.dawray.edity.look.Box>,
+        dir: File,
+        outW: Int,
+        outH: Int,
+        picker: ((List<com.dawray.edity.look.TimedWord>, Int) -> List<PhotoPick>?)?,
+    ): List<FetchedPhoto> {
         val unsplashKey = settings.key(ApiKey.Unsplash)
         if (unsplashKey.isBlank()) return emptyList()
         val words = Timeline(plan).words()
@@ -72,8 +89,9 @@ class Extras(
         val spot = Photos.place(faces, plan.hook?.let { Layout.hookBox(it.top) }) ?: return emptyList()
         report(0.88f, "Picking photos to match what you said…")
 
-        // Phase 3's on-device model will pick better words; for now, the transcript's nouns.
-        val picks = Photos.spread(Photos.candidates(words), count, duration, skipBefore = plan.hook?.end ?: 0.0)
+        // Edi's brain picks the moments when it's downloaded; otherwise the transcript's longer nouns.
+        val smart = picker?.let { runCatching { it(words, count) }.getOrNull() }
+        val picks = Photos.spread(smart.orEmpty() + Photos.candidates(words), count, duration, skipBefore = plan.hook?.end ?: 0.0)
 
         val box = spot.first
         val w = (box.width * outW).toInt()

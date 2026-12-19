@@ -3,6 +3,9 @@ package com.dawray.edity.ui.editor
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
+import com.dawray.edity.style.StyleStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -70,7 +73,7 @@ fun VolumeSheet(title: String, max: Double, value: Double, onDismiss: () -> Unit
 private sealed interface ExportStep {
     data object Ready : ExportStep
     data class Running(val progress: Float) : ExportStep
-    data class Done(val uri: Uri) : ExportStep
+    data class Done(val uri: Uri, val learned: String? = null) : ExportStep
     data class Failed(val message: String) : ExportStep
 }
 
@@ -112,7 +115,11 @@ fun ExportSheet(state: EditorState, onDismiss: () -> Unit) {
                                         step = ExportStep.Running(p)
                                     }
                                     state.markExported()
-                                    ExportStep.Done(uri)
+                                    // Learn from what you changed in an AI edit.
+                                    val learned = withContext(Dispatchers.IO) {
+                                        runCatching { StyleStore(context).learnFromExport(state.dir, state.committed) }.getOrNull()
+                                    }
+                                    ExportStep.Done(uri, learned)
                                 } catch (e: Exception) {
                                     ExportStep.Failed(e.message ?: "Something went wrong.")
                                 }
@@ -136,6 +143,10 @@ fun ExportSheet(state: EditorState, onDismiss: () -> Unit) {
                     Edi(size = 96.dp)
                     Spacer(Modifier.height(8.dp))
                     Text("Saved to your gallery. Go post it.", style = MaterialTheme.typography.titleMedium)
+                    s.learned?.let {
+                        Spacer(Modifier.height(8.dp))
+                        Text(it, style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted)
+                    }
                     Spacer(Modifier.height(24.dp))
                     GoldenButton("Share", onClick = {
                         val send = Intent(Intent.ACTION_SEND).apply {

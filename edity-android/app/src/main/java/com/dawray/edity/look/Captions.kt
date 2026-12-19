@@ -15,13 +15,14 @@ object Captions {
     /** A group stays up this long after its last word if nobody speaks next. */
     const val LINGER = 0.4
 
-    fun groups(words: List<TimedWord>): List<CaptionGroup> {
+    fun groups(words: List<TimedWord>, maxWords: Int = MAX_WORDS): List<CaptionGroup> {
+        val maxChars = if (maxWords == MAX_WORDS) MAX_CHARS else maxWords * 6 + 2
         val groups = mutableListOf<MutableList<TimedWord>>()
         for (w in words) {
             val current = groups.lastOrNull()
             val startNew = current == null ||
-                current.size >= MAX_WORDS ||
-                (current.sumOf { it.text.length + 1 } + w.text.length) > MAX_CHARS ||
+                current.size >= maxWords ||
+                (current.sumOf { it.text.length + 1 } + w.text.length) > maxChars ||
                 w.start - current.last().end > 0.25 ||
                 current.last().text.trimEnd().let { it.endsWith(".") || it.endsWith("?") || it.endsWith("!") }
             if (startNew) groups += mutableListOf(w) else current!!.add(w)

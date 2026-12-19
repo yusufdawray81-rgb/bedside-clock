@@ -30,7 +30,7 @@ import java.nio.ByteOrder
 class EditTools(private val context: Context) {
 
     /** Transcribes every clip that hasn't been yet and turns captions on. */
-    fun captions(plan: EditPlan, onProgress: (Float, String) -> Unit): EditPlan {
+    fun captions(plan: EditPlan, onProgress: (Float, String) -> Unit, defaults: Captions? = null): EditPlan {
         val models = ModelStore(context)
         if (!models.isReady) {
             onProgress(0f, "Downloading my ears (about 57 MB, only once)…")
@@ -59,7 +59,7 @@ class EditTools(private val context: Context) {
             }
         }
         onProgress(1f, "Done")
-        return plan.copy(words = words, captions = plan.captions ?: Captions())
+        return plan.copy(words = words, captions = plan.captions ?: defaults ?: Captions())
     }
 
     /** Cuts out quiet gaps longer than 0.6 s from every clip. */

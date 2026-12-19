@@ -1,0 +1,249 @@
+package com.dawray.edity.ui.screens
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.dawray.edity.ai.Brain
+import com.dawray.edity.ai.BrainDownload
+import com.dawray.edity.ai.JobState
+import com.dawray.edity.ai.StyleLearning
+import com.dawray.edity.data.Format
+import com.dawray.edity.data.References
+import com.dawray.edity.look.CaptionStyles
+import com.dawray.edity.style.StyleProfile
+import com.dawray.edity.style.StyleStore
+import com.dawray.edity.ui.components.GoldenButton
+import com.dawray.edity.ui.theme.EdityColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+/** What Edi learned from your reference videos and fixes, and the button to (re)learn it. */
+@Composable
+fun StyleCard(refsVersion: Int, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val learning by StyleLearning.state.collectAsState()
+    val version by StyleLearning.version.collectAsState()
+    var profile by remember { mutableStateOf<StyleProfile?>(null) }
+    var needsLearning by remember { mutableStateOf(false) }
+    var refCount by remember { mutableIntStateOf(0) }
+    LaunchedEffect(version, refsVersion, learning is JobState.Running) {
+        withContext(Dispatchers.IO) {
+            val store = StyleStore(context)
+            profile = store.load()?.takeIf { it.learned }
+            needsLearning = store.needsLearning()
+            refCount = References(context).list().size
+        }
+    }
+    Card(modifier) {
+        Text("What I've learned", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(8.dp))
+        val p = profile
+        if (p == null) {
+            Text(
+                if (refCount == 0) "Add a few videos above, then I'll study how they're edited." else "Tap below and I'll study your videos. It takes about a minute each.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = EdityColors.Muted,
+            )
+        } else {
+            Text(p.feel, style = MaterialTheme.typography.bodyLarge)
+            Spacer(Modifier.height(12.dp))
+            p.caption?.let { CaptionSample(it) }
+            Fact("Cuts", "about every ${fmt(p.shotLength)} s")
+            Fact("Zooms", if (p.zoomsPerMinute < 0.5) "none" else "${fmt(p.zoomsPerMinute)} a minute, ${((p.zoomScale - 1) * 100).roundToInt()}% in")
+            Fact("Music", if (p.music) "${p.musicMood}, ${(-p.musicDb).roundToInt()} dB under your voice" else "none")
+            Fact("Colour", if (p.grade.isNeutral) "natural" else if (p.grade.filter != "none") p.grade.filter else "tuned")
+            Fact("Learned from", "${p.references} video${if (p.references == 1) "" else "s"} and ${p.fixes} fix${if (p.fixes == 1) "" else "es"}")
+        }
+        Spacer(Modifier.height(16.dp))
+        when (val s = learning) {
+            is JobState.Running -> Progress(s.progress, s.line)
+            else -> {
+                if (s is JobState.Failed) {
+                    Text(s.message, style = MaterialTheme.typography.bodyMedium, color = EdityColors.Danger)
+                    Spacer(Modifier.height(8.dp))
+                }
+                if (refCount > 0 && (needsLearning || p == null)) {
+                    OutlinedButton(onClick = { StyleLearning.start(context) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (p == null) "Learn my style" else "Update my style", color = EdityColors.Golden)
+                    }
+                } else if (p != null) {
+                    TextButton(onClick = { StyleLearning.reset(context) }) { Text("Start learning over", color = EdityColors.Muted) }
+                }
+            }
+        }
+    }
+}
+
+/** Edi's brain: download it once to let Edi write titles, pick photos and understand requests. */
+@Composable
+fun BrainCard(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val state by BrainDownload.state.collectAsState()
+    val brain = remember { Brain(context) }
+    var ready by remember { mutableStateOf(brain.isReady) }
+    var partial by remember { mutableStateOf(brain.partialBytes) }
+    var confirm by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    LaunchedEffect(state) {
+        ready = brain.isReady
+        partial = brain.partialBytes
+    }
+    Card(modifier) {
+        Text("Edi's brain", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(8.dp))
+        when {
+            ready -> {
+                Text(
+                    "Ready. It runs on your phone, so nothing you film or say leaves it. Edi uses it to write titles, pick photo moments, describe your style and understand what you ask.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = EdityColors.Muted,
+                )
+                TextButton(onClick = { confirmDelete = true }) { Text("Remove to free ${Brain.SIZE_LABEL}", color = EdityColors.Muted) }
+            }
+            state is JobState.Running -> {
+                Progress((state as JobState.Running).progress, "Downloading… keep Edity open")
+                TextButton(onClick = { BrainDownload.pause() }) { Text("Pause", color = EdityColors.Muted) }
+            }
+            else -> {
+                Text(
+                    "An open AI model (Qwen 2.5, free, ${Brain.SIZE_LABEL}) that runs on your phone. Download it once on Wi-Fi. Edity works without it, Edi is just smarter with it.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = EdityColors.Muted,
+                )
+                (state as? JobState.Failed)?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it.message, style = MaterialTheme.typography.bodyMedium, color = EdityColors.Danger)
+                }
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (partial > 0) "Carry on downloading (${Format.size(partial)} done)" else "Download Edi's brain", color = EdityColors.Golden)
+                }
+            }
+        }
+    }
+    if (confirm) {
+        val wifi = remember { onWifi(context) }
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            containerColor = EdityColors.Surface,
+            title = { Text("Download ${Brain.SIZE_LABEL}?", style = MaterialTheme.typography.titleMedium) },
+            text = {
+                Text(
+                    (if (wifi) "" else "You're not on Wi-Fi, so this will use your mobile data. ") +
+                        "It comes from Hugging Face (Google's on-device model page), needs no account, and needs about 1.9 GB free. If it stops, it carries on where it left off.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = { TextButton(onClick = { confirm = false; BrainDownload.start(context) }) { Text("Download", color = EdityColors.Golden) } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Not now", color = EdityColors.Muted) } },
+        )
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            containerColor = EdityColors.Surface,
+            title = { Text("Remove Edi's brain?", style = MaterialTheme.typography.titleMedium) },
+            text = { Text("Frees ${Brain.SIZE_LABEL}. Your style and projects stay. You can download it again any time.", style = MaterialTheme.typography.bodyMedium) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    brain.delete()
+                    ready = false
+                    partial = 0
+                }) { Text("Remove", color = EdityColors.Danger) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep", color = EdityColors.Muted) } },
+        )
+    }
+}
+
+@Composable
+private fun Card(modifier: Modifier, content: @Composable () -> Unit) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(EdityColors.Surface)
+            .padding(16.dp),
+    ) { content() }
+}
+
+@Composable
+private fun Fact(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted, modifier = Modifier.width(110.dp))
+        Text(value, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** A tiny caption in the learned look. */
+@Composable
+private fun CaptionSample(look: com.dawray.edity.plan.CaptionLook) {
+    val style = CaptionStyles.from(look)
+    val words = listOf("This", "is", "you").let { if (look.uppercase) it.map(String::uppercase) else it }
+    Row(
+        Modifier
+            .padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(style.box?.let { Color(it) } ?: Color(0xFF3A4150))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        words.forEachIndexed { i, w ->
+            Text(w, color = Color(if (i == 1) style.active else style.text), fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+@Composable
+private fun Progress(progress: Float, line: String) {
+    Text(line, style = MaterialTheme.typography.bodyMedium)
+    Spacer(Modifier.height(8.dp))
+    LinearProgressIndicator(
+        progress = { progress.coerceIn(0f, 1f) },
+        color = EdityColors.Golden,
+        trackColor = EdityColors.Line,
+        modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
+    )
+}
+
+private fun fmt(x: Double) = if (x >= 10) x.roundToInt().toString() else "%.1f".format(x)
+
+private fun onWifi(context: Context): Boolean = runCatching {
+    val cm = context.getSystemService(ConnectivityManager::class.java)
+    val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+    caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+}.getOrDefault(false)

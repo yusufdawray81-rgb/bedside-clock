@@ -92,7 +92,7 @@ fun rememberVideoPicker(onPicked: (List<Uri>) -> Unit): () -> Unit {
 
 /** The owner's reference videos in a row, with an add tile at the end. */
 @Composable
-fun ReferenceRow(modifier: Modifier = Modifier) {
+fun ReferenceRow(modifier: Modifier = Modifier, onChanged: () -> Unit = {}) {
     val context = LocalContext.current
     val store = remember { References(context) }
     var refs by remember { mutableStateOf(emptyList<Reference>()) }
@@ -110,6 +110,7 @@ fun ReferenceRow(modifier: Modifier = Modifier) {
             }
             refs = withContext(Dispatchers.IO) { store.list() }
             adding = 0
+            onChanged()
         }
     }
 
@@ -132,6 +133,7 @@ fun ReferenceRow(modifier: Modifier = Modifier) {
                             scope.launch {
                                 withContext(Dispatchers.IO) { store.remove(ref) }
                                 refs = refs - ref
+                                onChanged()
                             }
                         },
                     contentAlignment = Alignment.Center,

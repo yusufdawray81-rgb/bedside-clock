@@ -17,6 +17,7 @@ object EdiLines {
 
     private val jokes = listOf(
         "Warming up my sunbeams…",
+        "Watching your favourite videos very closely.",
         "Lining your clips up like a little parade.",
         "Ears on. Every word, every um. No judgement. Okay, a little judgement.",
         "Snip snip. Those pauses never stood a chance.",

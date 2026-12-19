@@ -1,0 +1,39 @@
+# Is Edity safe to install? (checked 2026-12-19)
+
+What the owner asked for: no secrets in the app, no crashes, updates install over the old version, and nothing leaves the phone without them knowing.
+
+## Nothing leaves the phone unless you ask
+
+Edity only goes online for these, each one started by you:
+
+| What | When | Where it goes | What is sent |
+| --- | --- | --- | --- |
+| Speech model (57 MB) | First time you add captions or use AI editing | Hugging Face (whisper.cpp page) | Nothing about you, just the download |
+| Edi's brain (1.6 GB) | Only when you tap "Download Edi's brain" and confirm | Hugging Face (Google's litert-community page) | Nothing about you, just the download |
+| Stock photos | Only if you typed an Unsplash key in Settings | Unsplash | Search words (yours in the Overlay tool, or words from your video in AI editing) |
+
+Your videos, voice, transcripts, style and projects never leave the phone. Transcription, face finding, cutouts, text reading in reference videos and Edi's brain all run on the phone.
+
+## No secrets in the app
+
+- The only key is your optional Unsplash key. You type it in Settings; it is stored with Android's EncryptedSharedPreferences. It is never in the code or on GitHub.
+- The repository is checked for keys before each phase is shipped.
+- The debug signing key in the repo is on purpose (agreed with the owner) so each build installs over the last. It can't be used to reach any account.
+
+## Locked down
+
+- `allowBackup="false"`: your projects and key aren't copied into cloud backups.
+- `usesCleartextTraffic="false"`: every connection is HTTPS.
+- Only the main screen is exported; no other app can call into Edity.
+- Permissions: Internet (downloads above), network state (to warn before a big download on mobile data), microphone (only when you record a voice-over, asked the first time), storage on Android 9 and older (saving exports).
+
+## Not crashing
+
+- Edi's brain failing to load (not enough memory, damaged file) is caught: Edi falls back to the offline rules and the edit still finishes.
+- Every slow job (captions, style learning, downloads, cutouts) reports errors as a message instead of closing the app.
+- A cut-off brain download carries on where it stopped; a half-finished file is never used.
+- Pure editing logic (cuts, timeline, style learning, Edi's commands) has unit tests that run on every build.
+
+## Same signing, so it updates
+
+Every APK is signed with the same committed debug key, so installing a new one updates the app and keeps your projects.

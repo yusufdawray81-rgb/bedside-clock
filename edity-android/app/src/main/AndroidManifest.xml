@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Only used to download the free on-device models once, and Unsplash photos if you add a key. -->
+    <!-- Only used to download the free on-device models once (speech and Edi's brain), and Unsplash photos if you add a key. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Only to warn before the big model download if you're not on Wi-Fi. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Voice tool: recording a voice-over. Asked for the first time you record. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Saving exports to the gallery on Android 9 and older. -->
@@ -12,6 +14,7 @@
 
     <application
         android:allowBackup="false"
+        android:usesCleartextTraffic="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"

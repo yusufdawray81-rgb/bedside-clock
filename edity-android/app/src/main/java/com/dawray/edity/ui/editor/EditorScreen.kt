@@ -124,6 +124,12 @@ import com.dawray.edity.render.LiveGradeEffect
 import com.dawray.edity.look.ColorGrade
 import com.dawray.edity.plan.Captions
 import com.dawray.edity.plan.Layer
+import com.dawray.edity.ai.Brain
+import com.dawray.edity.ai.EdiActions
+import com.dawray.edity.ai.EdiCommands
+import com.dawray.edity.ai.Prompts
+import com.dawray.edity.look.LookBuilder
+import com.dawray.edity.style.StyleStore
 import com.dawray.edity.edit.EditTools
 import androidx.media3.common.Effect
 import com.dawray.edity.ui.theme.EdityColors
@@ -150,6 +156,9 @@ fun EditorScreen(projectId: String, onClose: () -> Unit) {
     val cache = remember(projectId) { MediaCache(context) }
     DisposableEffect(cache) { onDispose { CoroutineScope(Dispatchers.IO).launch { cache.release() } } }
     val snackbar = remember { SnackbarHostState() }
+    // Edi's brain takes a lot of memory: let it go when leaving the editor.
+    DisposableEffect(Unit) { onDispose { Brain(context).close() } }
+
     fun say(line: String) { scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(line) } }
 
     // ---- Players: the clips, and the sound mix next to them ----
@@ -323,9 +332,82 @@ fun EditorScreen(projectId: String, onClose: () -> Unit) {
     fun openCaptions() {
         if (state.committed.captions != null && state.committed.words.isNotEmpty()) { sheet = Sheet.Captions; return }
         player.pause()
-        state.runJob("Listening to every word…", ::say, { progress -> tools.captions(state.committed, progress) }) {
+        state.runJob("Listening to every word…", ::say, { progress ->
+            // New captions use your learned look, if Edi has learned one.
+            val profile = StyleStore(context).load()?.takeIf { it.learned }
+            tools.captions(state.committed, progress, profile?.let { Captions(look = it.caption, y = it.captionY) })
+        }) {
             state.edi("Captions are in. Tap Captions to restyle or fix a word.", 4)
             sheet = Sheet.Captions
+        }
+    }
+
+    fun removePauses() {
+        state.runJob("Finding the pauses…", ::say, { _ -> tools.removePauses(state.committed) }) {
+            state.edi("Pauses gone. Much snappier.")
+        }
+    }
+
+    fun cleanSound() {
+        state.runJob("Listening to your sound…", ::say, { _ -> tools.cleanSound(state.committed) }) {
+            state.edi("Voice cleaned and levelled.")
+        }
+    }
+
+    /** "Ask Edi": a request in your own words, understood by rules or by Edi's on-device brain. */
+    fun askEdi(request: String) {
+        if (request.isBlank() || state.busy != null) return
+        player.pause()
+        scope.launch {
+            val profile = withContext(Dispatchers.IO) { StyleStore(context).load() }
+            val brain = Brain(context)
+            var cmd = EdiCommands.byRules(request)
+            if (cmd == null && brain.isReady) {
+                state.busy = "Thinking about that…" to 0.4f
+                cmd = withContext(Dispatchers.Default) { brain.ask(Prompts.command(request), temperature = 0.1f) }?.let(EdiCommands::fromModel)
+                state.busy = null
+            }
+            if (cmd != null && cmd.id == "title" && cmd.value.isBlank() && brain.isReady && state.committed.words.isNotEmpty()) {
+                state.busy = "Thinking up a title…" to 0.5f
+                val written = withContext(Dispatchers.Default) {
+                    brain.ask(Prompts.hook(LookBuilder.transcript(state.committed), profile), temperature = 0.7f)?.let(Prompts::readHook)
+                }
+                state.busy = null
+                cmd = written?.let { cmd!!.copy(value = it) } ?: cmd
+            }
+            val c = cmd
+            if (c == null) {
+                say(
+                    if (brain.isReady) "I can't do that one yet. Try \"bigger captions\", \"remove pauses\" or \"warm filter\"."
+                    else "I didn't get that. Try \"bigger captions\" or \"remove pauses\". Download my brain in AI editing and I'll understand more.",
+                )
+                return@launch
+            }
+            when (c.id) {
+                "captions_on" -> openCaptions()
+                "remove_pauses" -> removePauses()
+                "clean_sound" -> cleanSound()
+                "title" -> {
+                    val next = if (c.value.isBlank()) null else EdiActions.apply(state.committed, c, profile)
+                    if (next != null) {
+                        state.commit(next)
+                        state.edi("New title: ${next.hook?.text}", 4)
+                    } else if (c.value.isBlank()) {
+                        sheet = Sheet.Text(null)
+                    } else {
+                        say("A title needs 3 to 8 words.")
+                    }
+                }
+                else -> {
+                    val next = EdiActions.apply(state.committed, c, profile)
+                    if (next == null || next == state.committed) {
+                        say(if (c.id == "my_style") "Teach me your style first: add videos in AI editing." else "Nothing to change there.")
+                    } else {
+                        state.commit(next)
+                        state.edi(EdiCommands.kind(c.id)?.says ?: "Done.")
+                    }
+                }
+            }
         }
     }
 
@@ -347,6 +429,26 @@ fun EditorScreen(projectId: String, onClose: () -> Unit) {
             if (cutoutNext) cutoutLayer(layer.copy(start = state.time))
         }
     }
+    /** Downloads a stock photo into the project and adds it as a layer, with the photographer's credit. */
+    fun addStockPhoto(photo: com.dawray.edity.extras.Unsplash.Photo, api: com.dawray.edity.extras.Unsplash) {
+        state.runJob("Getting your photo…", ::say, { _ ->
+            val name = "stock-${System.currentTimeMillis()}.jpg"
+            val w = 1080
+            val h = (w / photo.aspect.coerceIn(0.3, 3.0)).toInt()
+            api.download(photo, w, h, java.io.File(state.dir, name))
+            val start = state.time.coerceAtMost((state.committed.duration - 0.5).coerceAtLeast(0.0))
+            val layer = Layer(
+                id = state.newLayerId(), kind = Layer.PHOTO, start = start, end = minOf(start + 3.0, state.committed.duration).coerceAtLeast(start + TimelineOps.MIN_LENGTH),
+                x = 0.5, y = 0.45, scale = 0.6, file = name, aspect = w.toDouble() / h,
+                credit = "Photo by ${photo.author} on Unsplash",
+            )
+            TimelineOps.addLayer(state.committed, layer)
+        }) { next ->
+            next.layers.lastOrNull()?.let { state.selection = Selection.Layer(it.id) }
+            state.edi("Photo by ${photo.author} on Unsplash. Drag it where you want it.", 4)
+        }
+    }
+
     fun pickPhoto(cutout: Boolean) {
         cutoutNext = cutout
         photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -468,6 +570,9 @@ fun EditorScreen(projectId: String, onClose: () -> Unit) {
                     )
                     is Selection.Layer -> {
                         val layer = state.committed.layers.firstOrNull { it.id == sel.id }
+                        layer?.credit?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, style = MaterialTheme.typography.labelMedium, color = EdityColors.Muted, modifier = Modifier.padding(start = 16.dp, bottom = 4.dp))
+                        }
                         ToolRow(
                             listOfNotNull(
                                 layer?.takeIf { it.kind == Layer.TEXT }?.let { l -> Tool("Edit", Icons.Rounded.TextFields) { sheet = Sheet.Text(l) } },
@@ -490,7 +595,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit) {
                             Tool("Sound FX", Icons.Rounded.GraphicEq) { sheet = Sheet.Sfx },
                             Tool("Adjust", Icons.Rounded.Tune) { sheet = Sheet.Adjust },
                             Tool("Filters", Icons.Rounded.Filter) { sheet = Sheet.Filters },
-                            Tool("Overlay", Icons.Rounded.Layers) { pickPhoto(false) },
+                            Tool("Overlay", Icons.Rounded.Layers) { sheet = Sheet.Overlay },
                             Tool("Sticker", Icons.Rounded.EmojiEmotions) { sheet = Sheet.Stickers },
                             Tool("Cutout", Icons.Rounded.AutoFixHigh) { pickPhoto(true) },
                             Tool("Doodles", Icons.Rounded.Draw) { player.pause(); sheet = Sheet.Doodle },
@@ -566,24 +671,22 @@ fun EditorScreen(projectId: String, onClose: () -> Unit) {
         ) { g -> sheet = null; state.commit(state.committed.copy(grade = g)) }
         Sheet.Captions -> CaptionsSheet(
             plan = state.committed,
-            onStyle = { id -> state.commit(state.committed.copy(captions = (state.committed.captions ?: Captions()).copy(preset = id))) },
+            onStyle = { id -> state.commit(state.committed.copy(captions = (state.committed.captions ?: Captions()).copy(preset = id, look = null))) },
             onPosition = { y -> state.commit(state.committed.copy(captions = (state.committed.captions ?: Captions()).copy(y = y))) },
             onEditWord = { i, text -> state.commit(tools.editWord(state.committed, i, text)) },
             onRemove = { sheet = null; state.commit(state.committed.copy(captions = null)) },
             onDismiss = { sheet = null },
         )
+        Sheet.Overlay -> OverlaySheet(
+            onFromPhone = { pickPhoto(false) },
+            onStock = { p, api -> addStockPhoto(p, api) },
+            onDismiss = { if (sheet == Sheet.Overlay) sheet = null },
+        )
         Sheet.Buddy -> BuddySheet(
             plan = state.committed,
-            onRemovePauses = {
-                state.runJob("Finding the pauses…", ::say, { _ -> tools.removePauses(state.committed) }) { next ->
-                    state.edi("Pauses gone. Much snappier.")
-                }
-            },
-            onCleanSound = {
-                state.runJob("Listening to your sound…", ::say, { _ -> tools.cleanSound(state.committed) }) {
-                    state.edi("Voice cleaned and levelled.")
-                }
-            },
+            onRemovePauses = { removePauses() },
+            onCleanSound = { cleanSound() },
+            onAsk = { askEdi(it) },
             onCaptions = { openCaptions() },
             onTitle = { sheet = Sheet.Text(null) },
             onDismiss = { if (sheet == Sheet.Buddy) sheet = null },
@@ -634,6 +737,7 @@ private sealed interface Sheet {
     data object Captions : Sheet
     data object Buddy : Sheet
     data object Doodle : Sheet
+    data object Overlay : Sheet
 }
 
 private fun timelineHeight(plan: EditPlan) =

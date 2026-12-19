@@ -47,40 +47,40 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** AI editing tab: your reference videos, and one button that edits your clips. */
+/** AI editing tab: your reference videos, what Edi learned from them, and one button that edits your clips. */
 @Composable
 fun AiEditingScreen(onEditClips: (List<String>) -> Unit, bottomPadding: Dp) {
     val pick = rememberVideoPicker { uris -> onEditClips(uris.map { it.toString() }) }
+    var refsVersion by remember { mutableStateOf(0) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = bottomPadding + 16.dp),
     ) {
         Text("AI editing", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp))
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Edi(size = 72.dp)
+                Spacer(Modifier.width(8.dp))
+                EdiSays("Pick your clips and I'll edit them in your style. Then fix anything you like on the timeline, and I'll learn from it.", Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(16.dp))
+            GoldenButton("Edit my clips", onClick = pick)
+        }
         Text(
             "Your style",
             style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(start = 20.dp, top = 16.dp),
+            modifier = Modifier.padding(start = 20.dp, top = 24.dp),
         )
         Text(
-            "Videos whose editing you love. I'll learn their captions, cuts, zooms and music from them.",
+            "Videos whose editing you love. I study their captions, cuts, zooms, music and colour, all on your phone.",
             style = MaterialTheme.typography.bodyMedium,
             color = EdityColors.Muted,
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
         )
-        ReferenceRow(Modifier.fillMaxWidth())
-        Spacer(Modifier.height(32.dp))
-        Column(Modifier.padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Edi(size = 110.dp)
-            Spacer(Modifier.height(8.dp))
-            EdiSays("Pick your clips and I'll cut the pauses, add captions, zooms and music. Then fix anything you like on the timeline.")
-            Spacer(Modifier.height(20.dp))
-            GoldenButton("Edit my clips", onClick = pick)
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "Learning your exact style from the videos above comes in the next big update.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = EdityColors.Muted,
-            )
-        }
+        ReferenceRow(Modifier.fillMaxWidth(), onChanged = { refsVersion++ })
+        Spacer(Modifier.height(16.dp))
+        StyleCard(refsVersion, Modifier.padding(horizontal = 20.dp))
+        Spacer(Modifier.height(12.dp))
+        BrainCard(Modifier.padding(horizontal = 20.dp))
     }
 }
 
