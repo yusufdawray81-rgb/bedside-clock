@@ -21,6 +21,12 @@ enum class ExportFps(val fps: Int, val label: String) {
     Fps30(30, "30 fps (smaller files)"),
 }
 
+/** Which speech model makes the captions. */
+enum class SpeechQuality(val label: String, val detail: String) {
+    Best("Best words", "Large model, about 550 MB. Fewer mistakes; takes about as long as the clip."),
+    Fast("Fast", "Small model, about 57 MB. Quicker, more mistakes."),
+}
+
 /** Plain settings: last-used style, music folder and export options. */
 class AppPrefs(private val store: KeyValueStore) {
     /** The style picked last time; Pick clips preselects it. Unknown ids fall back to the first preset. */
@@ -42,6 +48,10 @@ class AppPrefs(private val store: KeyValueStore) {
         get() = store.getString(KEY_ONBOARDED) == "1"
         set(value) = store.putString(KEY_ONBOARDED, if (value) "1" else "0")
 
+    var speechQuality: SpeechQuality
+        get() = SpeechQuality.entries.firstOrNull { it.name == store.getString(KEY_SPEECH) } ?: SpeechQuality.Best
+        set(value) = store.putString(KEY_SPEECH, value.name)
+
     var projectSort: ProjectSort
         get() = ProjectSort.entries.firstOrNull { it.name == store.getString(KEY_SORT) } ?: ProjectSort.Edited
         set(value) = store.putString(KEY_SORT, value.name)
@@ -52,6 +62,7 @@ class AppPrefs(private val store: KeyValueStore) {
         const val KEY_STYLE = "default_style"
         const val KEY_MUSIC = "music_folder"
         const val KEY_FPS = "export_fps"
+        const val KEY_SPEECH = "speech_quality"
     }
 }
 

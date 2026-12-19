@@ -35,10 +35,11 @@ object Prompts {
         return HookText.tidy(clean)
     }
 
-    fun photos(words: List<TimedWord>, count: Int): String {
+    fun photos(words: List<TimedWord>, count: Int, kinds: List<String> = emptyList()): String {
         val transcript = words.joinToString(" ") { it.text }.take(MAX_TRANSCRIPT_CHARS)
+        val usual = if (kinds.isEmpty()) "" else " The owner's videos usually show pictures of: ${kinds.joinToString(", ").lowercase()}."
         return """
-            You are Edi, a short-video editor. Pick $count moments in this transcript where a stock photo would help the viewer picture what is said.
+            You are Edi, a short-video editor. Pick $count moments in this transcript where a stock photo would help the viewer picture what is said.$usual
             For each, give the exact word from the transcript and a simple English photo search of 1 to 3 words.
 
             Transcript: $transcript

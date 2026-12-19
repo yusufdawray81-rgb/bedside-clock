@@ -23,11 +23,13 @@ Java_com_dawray_edity_transcribe_WhisperLib_freeContext(JNIEnv *env, jobject thi
 
 JNIEXPORT jbyteArray JNICALL
 Java_com_dawray_edity_transcribe_WhisperLib_transcribe(
-        JNIEnv *env, jobject thiz, jlong ptr, jfloatArray audio, jint threads) {
+        JNIEnv *env, jobject thiz, jlong ptr, jfloatArray audio, jint threads, jint beam) {
     struct whisper_context *ctx = (struct whisper_context *)(intptr_t)ptr;
     if (ctx == NULL) return NULL;
 
-    struct whisper_full_params p = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+    // Beam search tries several readings and keeps the most likely: fewer wrong words.
+    struct whisper_full_params p = whisper_full_default_params(beam > 1 ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
+    if (beam > 1) p.beam_search.beam_size = beam;
     p.n_threads = threads;
     p.language = "auto";
     p.translate = false;

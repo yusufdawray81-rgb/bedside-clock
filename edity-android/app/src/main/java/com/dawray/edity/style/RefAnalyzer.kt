@@ -2,67 +2,101 @@ package com.dawray.edity.style
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
 import android.media.MediaMetadataRetriever
-import android.net.Uri
 import android.os.Build
-import com.dawray.edity.audio.Beats
-import com.dawray.edity.transcribe.AudioDecoder
+import com.dawray.edity.look.Box
+import com.dawray.edity.render.LayerPainter
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.face.FaceDetection
+import com.google.mlkit.vision.face.FaceDetectorOptions
+import com.google.mlkit.vision.label.ImageLabeling
+import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.io.File
 
 /**
- * Studies one reference video on the phone: cut speed and punch-ins from the
- * frames, caption look with on-device text recognition, music level and tempo
- * from the sound, and the colour. Slow (about a minute a video) and blocking.
+ * Studies one reference video on the phone, frame by frame:
+ * - cuts and punch-ins (when each cut happens, part by part),
+ * - captions, the opening title and the closing line (text recognition:
+ *   font, colours, size, position, words per line),
+ * - pictures: full-screen cut-aways or cards beside the face, where they sit,
+ *   how long they stay, and what they show (image labelling),
+ * - the colour and mood.
+ * Music is not studied. Slow (a minute or two a video) and blocking.
  */
 class RefAnalyzer(private val context: Context) {
+    private val painter = LayerPainter(context, null)
+    private val shapes = HashMap<String, FontShape?>()
+
     fun analyse(video: File, onProgress: (Float) -> Unit): RefStats {
         val r = MediaMetadataRetriever()
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        val faceDetector = FaceDetection.getClient(
+            FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST).setMinFaceSize(0.15f).build(),
+        )
+        val labeler = ImageLabeling.getClient(ImageLabelerOptions.Builder().setConfidenceThreshold(0.6f).build())
         try {
             r.setDataSource(video.path)
             val duration = (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000.0
             val length = duration.coerceAtMost(MAX_SECONDS)
             val count = (length / STEP).toInt().coerceAtLeast(1)
             val thumbs = ArrayList<FloatArray>(count)
+            val faces = ArrayList<Box?>(count)
+            val times = ArrayList<Double>(count)
             val lines = mutableListOf<TextLine>()
             var read = 0
             var sat = 0.0; var bright = 0.0; var warm = 0.0
             for (i in 0 until count) {
-                onProgress(0.85f * i / count)
+                onProgress(0.9f * i / count)
                 val t = i * STEP
                 val frame = frame(r, t) ?: continue
                 thumbs += thumb(frame)
+                times += t
+                faces += face(faceDetector, frame)
                 val (s, b, w) = colour(frame)
                 sat += s; bright += b; warm += w
                 if (i % OCR_EVERY == 0) {
                     read++
-                    lines += readText(recognizer, frame, read)
+                    lines += readText(recognizer, frame, read, t)
                 }
                 frame.recycle()
             }
             val n = thumbs.size.coerceAtLeast(1)
-            val motion = FrameMath.motion(thumbs, STEP)
             val seen = thumbs.size * STEP
-            val captions = CaptionReader.summarise(lines, read)
+            val motion = FrameMath.motion(thumbs, STEP)
+            val found = Structure.pictures(thumbs, faces, STEP)
 
-            onProgress(0.9f)
-            val audio = runCatching { AudioDecoder.decode(context, Uri.fromFile(video), AUDIO_RATE, MAX_SECONDS) }.getOrDefault(FloatArray(0))
-            val musicDb = if (audio.isEmpty()) null else FrameMath.musicDb(FrameMath.levels(audio, AUDIO_RATE / 10))
-            val bpm = if (musicDb != null && audio.size > AUDIO_RATE * 8) runCatching { Beats.detect(audio, AUDIO_RATE).bpm }.getOrNull() else null
+            // Label what each picture shows, from a frame in its middle.
+            onProgress(0.93f)
+            val pictures = found.map { (event, index) ->
+                val labels = runCatching {
+                    val f = frame(r, times.getOrElse(index) { event.t }) ?: return@runCatching emptyList<String>()
+                    val crop = if (event.full) f else cropTo(f, event.box)
+                    val out = Tasks.await(labeler.process(InputImage.fromBitmap(crop, 0))).sortedByDescending { it.confidence }.take(3).map { it.text }
+                    if (crop !== f) crop.recycle()
+                    f.recycle()
+                    out
+                }.getOrDefault(emptyList())
+                event.copy(labels = labels)
+            }
+            val captions = CaptionReader.summarise(lines, read)
             onProgress(1f)
             return RefStats(
-                duration = duration,
-                shotLength = FrameMath.shotLength(motion.cuts, seen),
+                duration = seen,
+                cuts = Structure.cutsWithoutPictures(motion.cuts, pictures, STEP),
                 zoomsPerMinute = if (seen > 0) motion.zooms.size / (seen / 60.0) else 0.0,
                 zoomScale = StyleLearner.median(motion.zoomScales),
                 caption = captions?.first,
                 captionY = captions?.second,
-                musicDb = musicDb,
-                bpm = bpm,
+                title = Structure.title(lines, captions?.second, seen),
+                ending = Structure.ending(lines, captions?.second, seen),
+                pictures = pictures,
+                faceShare = faces.count { it != null }.toDouble() / n,
                 saturation = sat / n,
                 brightness = bright / n,
                 warmth = warm / n,
@@ -70,6 +104,8 @@ class RefAnalyzer(private val context: Context) {
         } finally {
             r.release()
             recognizer.close()
+            faceDetector.close()
+            labeler.close()
         }
     }
 
@@ -85,7 +121,23 @@ class RefAnalyzer(private val context: Context) {
         }
     }.getOrNull()
 
-    /** A small greyscale copy for cut and zoom detection. */
+    private fun cropTo(bmp: Bitmap, box: List<Double>): Bitmap {
+        val x = (box[0] * bmp.width).toInt().coerceIn(0, bmp.width - 2)
+        val y = (box[1] * bmp.height).toInt().coerceIn(0, bmp.height - 2)
+        val w = (box[2] * bmp.width).toInt().coerceIn(2, bmp.width - x)
+        val h = (box[3] * bmp.height).toInt().coerceIn(2, bmp.height - y)
+        return Bitmap.createBitmap(bmp, x, y, w, h)
+    }
+
+    /** The biggest face, as frame fractions. */
+    private fun face(detector: com.google.mlkit.vision.face.FaceDetector, frame: Bitmap): Box? = runCatching {
+        val found = Tasks.await(detector.process(InputImage.fromBitmap(frame, 0)))
+        found.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }?.boundingBox?.let { b ->
+            Box(b.left.toDouble() / frame.width, b.top.toDouble() / frame.height, b.right.toDouble() / frame.width, b.bottom.toDouble() / frame.height)
+        }
+    }.getOrNull()
+
+    /** A small greyscale copy for cut, zoom and picture detection. */
     private fun thumb(frame: Bitmap): FloatArray {
         val s = FrameMath.SIZE
         val small = Bitmap.createScaledBitmap(frame, s, s, true)
@@ -113,8 +165,8 @@ class RefAnalyzer(private val context: Context) {
         return Triple(s / px.size, b / px.size, w / px.size)
     }
 
-    /** Lines of text in a frame, with their colours read from the pixels. */
-    private fun readText(recognizer: com.google.mlkit.vision.text.TextRecognizer, frame: Bitmap, index: Int): List<TextLine> {
+    /** Lines of text in a frame, with their colours read from the pixels and their font matched. */
+    private fun readText(recognizer: com.google.mlkit.vision.text.TextRecognizer, frame: Bitmap, index: Int, time: Double): List<TextLine> {
         val result = runCatching { Tasks.await(recognizer.process(InputImage.fromBitmap(frame, 0))) }.getOrNull() ?: return emptyList()
         val w = frame.width
         val h = frame.height
@@ -126,11 +178,13 @@ class RefAnalyzer(private val context: Context) {
             val ring = ring(frame, box.left - pad, box.top - pad, box.right + pad, box.bottom + pad)
             val boxColor = CaptionReader.box(ring)
             val bg = boxColor ?: CaptionReader.average(ring)
-            val inks = line.elements.mapNotNull { e ->
+            val words = line.elements.mapNotNull { e ->
                 val b = e.boundingBox ?: return@mapNotNull null
-                CaptionReader.word(pixels(frame, b.left, b.top, b.right, b.bottom), bg)
+                val ink = CaptionReader.word(pixels(frame, b.left, b.top, b.right, b.bottom), bg) ?: return@mapNotNull null
+                ink to WordSample(e.text, b.width().toDouble(), b.height().toDouble(), ink.ink)
             }
-            if (inks.isEmpty()) return@mapNotNull null
+            if (words.isEmpty()) return@mapNotNull null
+            val inks = words.map { it.first }
             val main = inks.groupingBy { CaptionReader.quantise(it.color) }.eachCount().maxByOrNull { it.value }!!.key
             val accent = inks.map { CaptionReader.quantise(it.color) }.firstOrNull { FrameMath.distance(it, main) > 90 }
             val letters = line.text.filter { it.isLetter() }
@@ -144,9 +198,27 @@ class RefAnalyzer(private val context: Context) {
                 accent = accent,
                 outline = inks.count { it.outline } * 2 >= inks.size,
                 box = boxColor,
-                heavy = inks.count { it.heavy } * 2 >= inks.size,
+                font = FontMatch.best(words.map { it.second }, ::shape) ?: if (inks.count { it.heavy } * 2 >= inks.size) "classic" else "clean",
+                time = time,
+                content = line.text,
             )
         }
+    }
+
+    /** [text] drawn in [font]: its tight box and how much of it is ink. */
+    private fun shape(font: String, text: String): FontShape? = shapes.getOrPut("$font|$text") {
+        runCatching {
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = painter.typeface(font); textSize = 96f; color = 0xFFFFFFFF.toInt() }
+            val bounds = Rect()
+            paint.getTextBounds(text, 0, text.length, bounds)
+            if (bounds.width() <= 0 || bounds.height() <= 0) return@runCatching null
+            val bmp = Bitmap.createBitmap(bounds.width(), bounds.height(), Bitmap.Config.ARGB_8888)
+            Canvas(bmp).drawText(text, -bounds.left.toFloat(), -bounds.top.toFloat(), paint)
+            val px = IntArray(bmp.width * bmp.height)
+            bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+            bmp.recycle()
+            FontShape(bounds.width().toDouble(), bounds.height().toDouble(), px.count { (it ushr 24) > 128 }.toDouble() / px.size)
+        }.getOrNull()
     }
 
     private fun pixels(bmp: Bitmap, l: Int, t: Int, r: Int, b: Int): IntArray {
@@ -159,7 +231,7 @@ class RefAnalyzer(private val context: Context) {
         return out
     }
 
-    /** Pixels along the edge of a rectangle (2 px thick). */
+    /** Pixels along the edge of a rectangle. */
     private fun ring(bmp: Bitmap, l: Int, t: Int, r: Int, b: Int): IntArray {
         val left = l.coerceIn(0, bmp.width - 1)
         val top = t.coerceIn(0, bmp.height - 1)
@@ -182,8 +254,7 @@ class RefAnalyzer(private val context: Context) {
         const val STEP = 1.0 / 3
         /** Read text on every third frame (once a second). */
         const val OCR_EVERY = 3
-        const val MAX_SECONDS = 90.0
+        const val MAX_SECONDS = 120.0
         const val FRAME_W = 540
-        const val AUDIO_RATE = 16_000
     }
 }

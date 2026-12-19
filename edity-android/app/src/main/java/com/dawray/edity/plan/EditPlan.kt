@@ -84,6 +84,8 @@ data class Hook(
     val top: Double = 0.15,
     /** "edi" (on-device model), "transcript" (offline fallback) or "gemini" (old projects). */
     val source: String = "transcript",
+    /** Title look learned from the owner's reference videos; null uses the plain default. */
+    val look: CaptionLook? = null,
 )
 
 @Serializable
@@ -100,8 +102,8 @@ data class Captions(
 @Serializable
 data class CaptionLook(
     val text: String = "#FFFFFF",
-    /** Colour of the word being said right now. */
-    val active: String = "#F5B82E",
+    /** Colour of the word being said right now (same as [text] means no highlight). */
+    val active: String = "#FFFFFF",
     val outline: Boolean = true,
     /** Colour of a box behind the line, or null for none. */
     val box: String? = null,
@@ -122,6 +124,7 @@ data class Zoom(
     /** Point that stays still while zooming (the eyes), as frame fractions. */
     val cx: Double = 0.5,
     val cy: Double = 0.4,
+    /** "easeOutCubic" (smooth punch-in) or "cut" (instant, like a jump cut). */
     val ease: String = "easeOutCubic",
 )
 
@@ -152,6 +155,8 @@ data class Overlay(
     /** Unsplash attribution: photographer and link. */
     val credit: String = "",
     val creditUrl: String = "",
+    /** Fills the whole frame (a cut-away) instead of a framed card. */
+    val full: Boolean = false,
 )
 
 @Serializable

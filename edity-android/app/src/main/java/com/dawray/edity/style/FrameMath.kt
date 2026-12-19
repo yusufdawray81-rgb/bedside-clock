@@ -1,7 +1,6 @@
 package com.dawray.edity.style
 
 import kotlin.math.abs
-import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -114,28 +113,6 @@ object FrameMath {
     fun shotLength(cuts: List<Double>, duration: Double): Double? =
         if (cuts.isEmpty()) (if (duration >= 8) duration else null) else duration / (cuts.size + 1)
 
-    /**
-     * Is there a music bed, and how loud is it against the voice? [levels] are
-     * loudness in dB per 100 ms. Without music the gaps between words are
-     * near-silent; with music they stay up.
-     */
-    fun musicDb(levels: DoubleArray): Double? {
-        val loud = levels.filter { it > -90 }.sorted()
-        if (loud.size < 20) return null
-        val p10 = loud[(loud.size * 0.10).toInt()]
-        val p50 = loud[loud.size / 2]
-        val p90 = loud[(loud.size * 0.90).toInt()]
-        if (p10 < -42 || p90 - p10 > 18) return null
-        return (p10 - p90 - 2).coerceIn(-26.0, -4.0)
-    }
-
-    /** Loudness in dB per window of [window] samples. */
-    fun levels(samples: FloatArray, window: Int): DoubleArray = DoubleArray(samples.size / window) { k ->
-        var s = 0.0
-        for (i in k * window until (k + 1) * window) s += samples[i] * samples[i]
-        10 * log10(max(s / window, 1e-12))
-    }
-
     /** Saturation (0..1) and warmth (-1..1) of an RGB colour given as 0..255 channels. */
     fun saturation(r: Int, g: Int, b: Int): Double {
         val mx = max(r, max(g, b))
@@ -153,4 +130,31 @@ object FrameMath {
         val db = (a and 0xFF) - (b and 0xFF)
         return sqrt((dr * dr + dg * dg + db * db).toDouble())
     }
+}
+
+/** Rectangle where a picture popped up between two frames (frame fractions), or null. */
+fun FrameMath.changedBox(prev: FloatArray, cur: FloatArray, face: com.dawray.edity.look.Box?): com.dawray.edity.look.Box? {
+    val s = FrameMath.SIZE
+    val mask = BooleanArray(s * s) { kotlin.math.abs(cur[it] - prev[it]) > 0.12f }
+    val total = mask.count { it }
+    if (total < s * s * 0.04) return null
+    // Rows and columns with a real run of change (ignores speckles).
+    val rows = (0 until s).filter { y -> (0 until s).count { x -> mask[y * s + x] } >= 3 }
+    val cols = (0 until s).filter { x -> (0 until s).count { y -> mask[y * s + x] } >= 3 }
+    if (rows.isEmpty() || cols.isEmpty()) return null
+    val x0 = cols.first(); val x1 = cols.last() + 1
+    val y0 = rows.first(); val y1 = rows.last() + 1
+    val area = (x1 - x0) * (y1 - y0)
+    if (area < s * s * 0.04 || area > s * s * 0.75) return null
+    var inside = 0
+    for (y in y0 until y1) for (x in x0 until x1) if (mask[y * s + x]) inside++
+    val outside = total - inside
+    if (inside < area * 0.5 || outside > (s * s - area) * 0.03) return null
+    val box = com.dawray.edity.look.Box(x0.toDouble() / s, y0.toDouble() / s, x1.toDouble() / s, y1.toDouble() / s)
+    if (face != null) {
+        val ix = (minOf(box.right, face.right) - maxOf(box.left, face.left)).coerceAtLeast(0.0)
+        val iy = (minOf(box.bottom, face.bottom) - maxOf(box.top, face.top)).coerceAtLeast(0.0)
+        if (ix * iy > face.width * face.height * 0.3) return null
+    }
+    return box
 }

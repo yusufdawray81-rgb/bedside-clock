@@ -42,6 +42,7 @@ import com.dawray.edity.ai.StyleLearning
 import com.dawray.edity.data.Format
 import com.dawray.edity.data.References
 import com.dawray.edity.look.CaptionStyles
+import com.dawray.edity.style.StyleLearner
 import com.dawray.edity.style.StyleProfile
 import com.dawray.edity.style.StyleStore
 import com.dawray.edity.ui.components.GoldenButton
@@ -73,7 +74,7 @@ fun StyleCard(refsVersion: Int, modifier: Modifier = Modifier) {
         val p = profile
         if (p == null) {
             Text(
-                if (refCount == 0) "Add a few videos above, then I'll study how they're edited." else "Tap below and I'll study your videos. It takes about a minute each.",
+                if (refCount == 0) "Add a few videos above, then I'll study how they're edited." else "Tap below and I'll study your videos. It takes a minute or two each.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = EdityColors.Muted,
             )
@@ -81,9 +82,18 @@ fun StyleCard(refsVersion: Int, modifier: Modifier = Modifier) {
             Text(p.feel, style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.height(12.dp))
             p.caption?.let { CaptionSample(it) }
-            Fact("Cuts", "about every ${fmt(p.shotLength)} s")
+            Fact("Mood", p.mood.ifBlank { "steady" })
+            Fact("Cuts", "every ${fmt(p.introShot)} s at the start, ${fmt(p.middleShot)} s in the middle, ${fmt(p.outroShot)} s at the end")
             Fact("Zooms", if (p.zoomsPerMinute < 0.5) "none" else "${fmt(p.zoomsPerMinute)} a minute, ${((p.zoomScale - 1) * 100).roundToInt()}% in")
-            Fact("Music", if (p.music) "${p.musicMood}, ${(-p.musicDb).roundToInt()} dB under your voice" else "none")
+            Fact("Captions", p.caption?.let { "${StyleLearner.fontName(it.font)}, ${it.maxWords} word${if (it.maxWords == 1) "" else "s"} at a time${if (it.uppercase) ", capitals" else ""}" } ?: "none")
+            Fact(
+                "Pictures",
+                if (p.pictures.perMinute < 0.5) "none" else
+                    "${fmt(p.pictures.perMinute)} a minute, ${if (p.pictures.full) "full screen" else "as a card"}, ${fmt(p.pictures.seconds)} s each" +
+                        (if (p.pictures.labels.isNotEmpty()) " (${p.pictures.labels.take(3).joinToString(", ").lowercase()})" else ""),
+            )
+            Fact("Opening", if (p.title != null) "a title for ${fmt(p.title.seconds)} s" else "straight in, no title")
+            Fact("Ending", p.ending?.let { "\u201C${it.text}\u201D for the last ${fmt(it.seconds)} s" } ?: "no closing line")
             Fact("Colour", if (p.grade.isNeutral) "natural" else if (p.grade.filter != "none") p.grade.filter else "tuned")
             Fact("Learned from", "${p.references} video${if (p.references == 1) "" else "s"} and ${p.fixes} fix${if (p.fixes == 1) "" else "es"}")
         }

@@ -17,6 +17,11 @@ import java.io.File
 /** Fonts offered in the Text tool: id to name. */
 val LayerFonts = listOf(
     "classic" to "Classic",
+    "montserrat" to "Montserrat",
+    "poppins" to "Poppins",
+    "bebas" to "Bebas",
+    "anton" to "Anton",
+    "archivo" to "Archivo",
     "clean" to "Clean",
     "serif" to "Serif",
     "mono" to "Typewriter",
@@ -44,6 +49,13 @@ class LayerPainter(private val context: Context, private val dir: File?) {
             "serif" -> Typeface.create(Typeface.SERIF, Typeface.BOLD)
             "mono" -> Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             "hand" -> Typeface.create("cursive", Typeface.BOLD)
+            "montserrat" -> runCatching {
+                Typeface.Builder(context.assets, "fonts/montserrat.ttf").setFontVariationSettings("'wght' 800").build()
+            }.getOrNull() ?: Typeface.DEFAULT_BOLD
+            "poppins" -> ResourcesCompat.getFont(context, R.font.poppins_extrabold) ?: Typeface.DEFAULT_BOLD
+            "bebas" -> ResourcesCompat.getFont(context, R.font.bebas_neue) ?: Typeface.DEFAULT_BOLD
+            "anton" -> ResourcesCompat.getFont(context, R.font.anton) ?: Typeface.DEFAULT_BOLD
+            "archivo" -> ResourcesCompat.getFont(context, R.font.archivo_black) ?: Typeface.DEFAULT_BOLD
             else -> {
                 val base = ResourcesCompat.getFont(context, R.font.nunito) ?: Typeface.DEFAULT_BOLD
                 if (Build.VERSION.SDK_INT >= 28) Typeface.create(base, 900, false) else Typeface.create(base, Typeface.BOLD)

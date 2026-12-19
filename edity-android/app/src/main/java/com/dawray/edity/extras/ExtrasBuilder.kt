@@ -28,6 +28,11 @@ object ExtrasBuilder {
         photos: List<FetchedPhoto>,
         /** Faces in output-frame fractions, for photo placement. */
         faces: List<Box>,
+        /** Where photos go (box and caption line) when the owner's style says; null finds a spot. */
+        spot: Pair<Box, Double>? = null,
+        showFor: Double = Photos.SHOW_FOR,
+        /** Full-screen cut-aways instead of cards. */
+        full: Boolean = false,
     ): EditPlan {
         val timeline = Timeline(plan)
         val duration = timeline.duration
@@ -53,19 +58,20 @@ object ExtrasBuilder {
 
         // Photos pop on their word, nudged onto the beat when one is close.
         val hookBox = plan.hook?.let { Layout.hookBox(it.top) }
-        val spot = Photos.place(faces, hookBox)
-        val overlays = if (spot == null) emptyList() else photos.map { p ->
-            val (box, captionY) = spot
+        val place = spot ?: Photos.place(faces, hookBox)
+        val overlays = if (place == null) emptyList() else photos.map { p ->
+            val (box, captionY) = place
             val t = Beats.snap(p.pick.word.start, beats)
             Overlay(
                 url = p.url,
                 file = p.file,
                 t = round(t),
-                d = minOf(Photos.SHOW_FOR, duration - t),
+                d = minOf(showFor, duration - t),
                 box = listOf(box.left, box.top, box.width, box.height).map(::round),
                 captionY = round(captionY),
                 credit = p.credit,
                 creditUrl = p.creditUrl,
+                full = full,
             )
         }
 

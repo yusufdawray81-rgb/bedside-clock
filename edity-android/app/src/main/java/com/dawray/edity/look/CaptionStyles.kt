@@ -22,14 +22,13 @@ data class CaptionStyle(
 object CaptionStyles {
     private const val WHITE = 0xFFFFFFFF.toInt()
     private const val BLACK = 0xFF000000.toInt()
-    private const val GOLD = 0xFFF5B82E.toInt()
-    private const val YELLOW = 0xFFFFE14D.toInt()
 
     val all = listOf(
-        CaptionStyle("bold-white-gold", "Bold", WHITE, GOLD, outline = true),
+        // No coloured highlight by default (the owner asked for no yellow).
+        CaptionStyle("bold-white-gold", "Bold", WHITE, WHITE, outline = true),
         CaptionStyle("clean", "Clean", WHITE, WHITE, outline = false, size = 0.062f),
-        CaptionStyle("label", "Label", WHITE, YELLOW, outline = false, box = 0xE6000000.toInt(), size = 0.058f),
-        CaptionStyle("loud", "Loud", WHITE, YELLOW, outline = true, uppercase = true, size = 0.08f),
+        CaptionStyle("label", "Label", WHITE, WHITE, outline = false, box = 0xE6000000.toInt(), size = 0.058f),
+        CaptionStyle("loud", "Loud", WHITE, WHITE, outline = true, uppercase = true, size = 0.08f),
         CaptionStyle("light", "Light", BLACK, BLACK, outline = false, box = 0xF2FFFFFF.toInt(), size = 0.058f),
     )
 
@@ -43,7 +42,7 @@ object CaptionStyles {
         id = CUSTOM,
         name = "Mine",
         text = color(look.text, WHITE),
-        active = color(look.active, GOLD),
+        active = color(look.active, WHITE),
         outline = look.outline,
         box = look.box?.let { color(it, BLACK) and 0xE6FFFFFF.toInt() },
         uppercase = look.uppercase,

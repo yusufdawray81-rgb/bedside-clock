@@ -12,6 +12,7 @@ import com.dawray.edity.ai.Prompts
 import com.dawray.edity.extras.PhotoPick
 import com.dawray.edity.look.Timeline
 import com.dawray.edity.plan.Captions
+import com.dawray.edity.style.StyleApply
 import com.dawray.edity.style.StyleProfile
 import com.dawray.edity.style.StyleStore
 import com.dawray.edity.extras.Extras
@@ -82,7 +83,7 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         val models = ModelStore(ctx)
         val needsDownload = !models.isReady
         if (needsDownload) {
-            report(Step.Model, 0f, "First edit only: downloading my speech model (about 57 MB).")
+            report(Step.Model, 0f, "Downloading my speech model (${models.sizeLabel}, only once).")
             try {
                 models.ensure { p -> report(Step.Model, p * 0.25f, "Downloading my speech model: ${(p * 100).toInt()}%") }
             } catch (e: Exception) {
@@ -111,7 +112,7 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         val words = mutableListOf<Word>()
         val audio = mutableMapOf<String, FloatArray>()
         val transcriber = try {
-            Transcriber(models.file.path)
+            Transcriber(models.file.path, models.beam)
         } catch (e: IllegalStateException) {
             models.delete()
             throw e
@@ -145,13 +146,7 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         }
         val style = profile?.preset() ?: presetById(styleId)
         var looked = LookBuilder.apply(cut, style, audio, faces, aiHook)
-        if (profile != null) {
-            looked = looked.copy(
-                captions = Captions(look = profile.caption, y = profile.captionY.coerceIn(0.15, 0.88)),
-                zooms = if (profile.zoomsPerMinute < 0.5) emptyList() else looked.zooms,
-                grade = profile.grade,
-            )
-        }
+        if (profile != null) looked = StyleApply.apply(looked, profile, faces[sources.first().id]?.let { it.eyeX to it.eyeY })
 
         val projects = Projects(ctx)
         val id = projects.newId()
@@ -159,7 +154,7 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         val picker: ((List<com.dawray.edity.look.TimedWord>, Int) -> List<PhotoPick>?)? = if (brain.isReady) {
             { words, count ->
                 report(Step.Extras, 0.87f, "Choosing photo moments…")
-                brain.ask(Prompts.photos(words, count))?.let(Prompts::readPhotos)?.mapNotNull { (word, search) ->
+                brain.ask(Prompts.photos(words, count, profile?.pictures?.labels.orEmpty()))?.let(Prompts::readPhotos)?.mapNotNull { (word, search) ->
                     val key = word.lowercase().filter { it.isLetterOrDigit() }
                     words.firstOrNull { it.text.lowercase().filter { c -> c.isLetterOrDigit() } == key }?.let { PhotoPick(it, search) }
                 }?.takeIf { it.isNotEmpty() }
@@ -168,7 +163,7 @@ class EditJob(app: Application) : AndroidViewModel(app) {
             null
         }
         val plan = Extras(ctx, settings = SettingsStore(ctx), report = { p, line -> report(Step.Extras, p, line) })
-            .add(looked, style, faces, dir, seed = id.toLong(), music = profile?.music ?: true, picker = picker)
+            .add(looked, style, faces, dir, seed = id.toLong(), music = profile?.music ?: true, picker = picker, pictureStyle = profile?.pictures)
         brain.close()
         report(Step.Save, 0.98f)
         val saved = projects.save(plan, id)

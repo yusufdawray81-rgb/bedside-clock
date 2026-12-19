@@ -13,7 +13,7 @@ class CaptionReaderTest {
     private val sky = 0xFF6A8CB0.toInt()
 
     private fun line(frame: Int, y: Double, accent: Int? = yellow) =
-        TextLine(frame, y, 0.06, 2, uppercase = true, text = white, accent = accent, outline = true, box = null, heavy = true)
+        TextLine(frame, y, 0.06, 2, uppercase = true, text = white, accent = accent, outline = true, box = null, font = "classic")
 
     @Test fun recurringLinesAreTheCaptions() {
         val lines = (1..8).map { line(it, 0.7 + (it % 2) * 0.01) } + listOf(line(3, 0.1, null))

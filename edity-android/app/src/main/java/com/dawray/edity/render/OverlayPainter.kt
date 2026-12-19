@@ -168,6 +168,12 @@ class OverlayPainter(
             local > o.d - PHOTO_POP -> Zooms.easeOutCubic((o.d - local) / PHOTO_POP)
             else -> 1.0
         }
+        if (o.full) {
+            // A cut-away: fills the frame, fades in and out quickly, no frame or border.
+            photoPaint.alpha = (255 * amount).toInt().coerceIn(0, 255)
+            canvas.drawBitmap(bmp, cropRect(bmp.width, bmp.height, rect.width() / rect.height()), rect, photoPaint)
+            return
+        }
         val scale = (0.8 + 0.2 * amount).toFloat()
         photoPaint.alpha = (255 * amount).toInt().coerceIn(0, 255)
         border.alpha = photoPaint.alpha
@@ -196,12 +202,19 @@ class OverlayPainter(
         }
     }
 
+    private val hookStyle = hook?.look?.let(CaptionStyles::from)
+    private val hookFont: Typeface = hookStyle?.let { layerPainter.typeface(it.font) } ?: typeface
+
     private fun drawHook(canvas: Canvas, t: Double, width: Int, height: Int) {
         val h = hook ?: return
         if (t < h.start || t >= h.end) return
+        val style = hookStyle
         val maxWidth = width * 0.74f - width * 0.08f
-        fill.textSize = width * 0.062f
-        val lines = wrap(h.text, maxWidth)
+        fill.typeface = hookFont
+        stroke.typeface = hookFont
+        fill.textSize = width * (style?.size ?: 0.062f)
+        val text = if (style?.uppercase == true) h.text.uppercase() else h.text
+        val lines = wrap(text, maxWidth)
         val lineH = fill.textSize * 1.2f
         val padX = width * 0.04f
         val padY = width * 0.025f
@@ -214,12 +227,27 @@ class OverlayPainter(
         val scale = (0.8 + 0.2 * pop).toFloat()
         canvas.save()
         canvas.scale(scale, scale, width / 2f, top + boxH / 2)
-        canvas.drawRoundRect(RectF(left, top, left + boxW, top + boxH), width * 0.03f, width * 0.03f, box)
-        fill.color = NAVY
+        // Learned look: its own box (or none). Default: white on a dark box, no yellow.
+        val boxColor = if (style == null) HOOK_BOX else style.box
+        boxColor?.let {
+            box.color = it
+            canvas.drawRoundRect(RectF(left, top, left + boxW, top + boxH), width * 0.03f, width * 0.03f, box)
+            box.color = GOLDEN
+        }
+        stroke.textSize = fill.textSize
+        stroke.strokeWidth = fill.textSize * 0.16f
+        fill.color = style?.text ?: WHITE
         lines.forEachIndexed { i, line ->
             val lw = fill.measureText(line)
-            canvas.drawText(line, (width - lw) / 2f, top + padY + lineH * (i + 1) - lineH * 0.25f, fill)
+            val x = (width - lw) / 2f
+            val y = top + padY + lineH * (i + 1) - lineH * 0.25f
+            if (style != null && style.outline && style.box == null) canvas.drawText(line, x, y, stroke)
+            else if (boxColor == null) fill.setShadowLayer(fill.textSize * 0.12f, 0f, fill.textSize * 0.05f, 0x99000000.toInt())
+            canvas.drawText(line, x, y, fill)
+            fill.clearShadowLayer()
         }
+        fill.typeface = typeface
+        stroke.typeface = typeface
         canvas.restore()
     }
 
@@ -251,5 +279,6 @@ class OverlayPainter(
         const val BLACK = 0xFF000000.toInt()
         const val GOLDEN = 0xFFF5B82E.toInt()
         const val NAVY = 0xFF0E1A33.toInt()
+        const val HOOK_BOX = 0xCC000000.toInt()
     }
 }

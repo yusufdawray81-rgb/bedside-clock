@@ -15,7 +15,7 @@ android {
         targetSdk = 35
         // Each CI build gets a higher number, so Android treats it as an update.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "0.7.0-redesign3"
+        versionName = "0.8.0-style"
 
         ndk {
             // Phones from the last decade are 64-bit ARM; one ABI keeps the APK and CI build small.
@@ -87,6 +87,8 @@ dependencies {
     implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
     // Reading caption text in reference videos (bundled model, works offline).
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    // On-device image labels: learns what kinds of pictures the references use.
+    implementation("com.google.mlkit:image-labeling:17.0.9")
     // Runs Edi's brain (an open language model) on the phone.
     implementation("com.google.mediapipe:tasks-genai:0.10.24")
 

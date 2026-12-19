@@ -19,12 +19,16 @@ data class TextLine(
     val accent: Int?,
     val outline: Boolean,
     val box: Int?,
-    /** Thick letters. */
-    val heavy: Boolean,
+    /** Closest of Edity's fonts (see FontMatch). */
+    val font: String = "classic",
+    /** Seconds into the video. */
+    val time: Double = 0.0,
+    /** The words read. */
+    val content: String = "",
 )
 
 /** The pixels of one word: what's ink, what colour it is. */
-data class WordInk(val color: Int, val outline: Boolean, val heavy: Boolean)
+data class WordInk(val color: Int, val outline: Boolean, val heavy: Boolean, val ink: Double = 0.0)
 
 /**
  * Works out a video's caption look from the text lines seen across its frames.
@@ -36,28 +40,38 @@ object CaptionReader {
         if (lines.isEmpty() || framesRead == 0) return null
         // Group by height on screen (bands of 8% of the frame).
         val bands = lines.groupBy { (it.centerY / 0.08).roundToInt() }
-        val (_, best) = bands.maxByOrNull { (_, ls) -> ls.map { it.frame }.distinct().size } ?: return null
+        // Captions keep changing; text that never changes (a username, a logo) isn't captions.
+        val (_, best) = bands.filter { (_, ls) ->
+            val said = ls.map { it.content.lowercase() }.filter { it.isNotBlank() }
+            said.isEmpty() || said.distinct().size * 2 >= said.size
+        }.maxByOrNull { (_, ls) -> ls.map { it.frame }.distinct().size } ?: return null
         val frames = best.map { it.frame }.distinct().size
         if (frames < 3 || frames < framesRead * 0.25) return null
 
-        fun <T> mode(values: List<T>): T = values.groupingBy { it }.eachCount().maxByOrNull { it.value }!!.key
-        val text = mode(best.map { quantise(it.text) })
-        val accents = best.mapNotNull { it.accent?.let(::quantise) }.filter { FrameMath.distance(it, text) > 90 }
-        val accent = if (accents.size >= best.size * 0.2) mode(accents) else text
-        val boxes = best.mapNotNull { it.box?.let(::quantise) }
-        val look = CaptionLook(
-            text = CaptionStyles.hex(text),
-            active = CaptionStyles.hex(accent),
-            outline = best.count { it.outline } * 2 >= best.size,
-            box = if (boxes.size * 2 >= best.size) CaptionStyles.hex(mode(boxes)) else null,
-            uppercase = best.count { it.uppercase } * 2 > best.size,
-            // ML Kit's line box is about 0.8 of the font size.
-            size = ((StyleLearner.median(best.map { it.height })!! / 0.8)).coerceIn(0.035, 0.11).let { Math.round(it * 1000) / 1000.0 },
-            font = if (best.count { it.heavy } * 2 >= best.size) "classic" else "clean",
-            maxWords = StyleLearner.median(best.map { it.words.toDouble() })!!.roundToInt().coerceIn(1, 6),
-        )
+        val look = look(best)
         val y = StyleLearner.median(best.map { it.centerY })!!.coerceIn(0.12, 0.88)
         return look to Math.round(y * 1000) / 1000.0
+    }
+
+    /** The shared look of a group of lines: most common colours, median size and word count, most common font. */
+    fun look(lines: List<TextLine>): CaptionLook {
+        fun <T> mode(values: List<T>): T = values.groupingBy { it }.eachCount().maxByOrNull { it.value }!!.key
+        val text = mode(lines.map { quantise(it.text) })
+        val accents = lines.mapNotNull { it.accent?.let(::quantise) }.filter { FrameMath.distance(it, text) > 90 }
+        // Only a highlight colour that clearly shows up in the video, never a guess.
+        val accent = if (accents.size >= lines.size * 0.4) mode(accents) else text
+        val boxes = lines.mapNotNull { it.box?.let(::quantise) }
+        return CaptionLook(
+            text = CaptionStyles.hex(text),
+            active = CaptionStyles.hex(accent),
+            outline = lines.count { it.outline } * 2 >= lines.size,
+            box = if (boxes.size * 2 >= lines.size) CaptionStyles.hex(mode(boxes)) else null,
+            uppercase = lines.count { it.uppercase } * 2 > lines.size,
+            // ML Kit's line box is about 0.8 of the font size.
+            size = ((StyleLearner.median(lines.map { it.height })!! / 0.8)).coerceIn(0.035, 0.11).let { Math.round(it * 1000) / 1000.0 },
+            font = mode(lines.map { it.font }),
+            maxWords = StyleLearner.median(lines.map { it.words.toDouble() })!!.roundToInt().coerceIn(1, 6),
+        )
     }
 
     /**
@@ -72,7 +86,7 @@ object CaptionReader {
         val main = if (coloured.size >= dark.size * 0.4) coloured else dark
         val color = main.groupingBy { quantise(it) }.eachCount().maxByOrNull { it.value }!!.key
         val outline = FrameMath.luminance(color) > 140 && dark.size >= ink.size * 0.15
-        return WordInk(color, outline, heavy = ink.size >= pixels.size * 0.38)
+        return WordInk(color, outline, heavy = ink.size >= pixels.size * 0.38, ink = ink.size.toDouble() / pixels.size)
     }
 
     /** Whether the ring around a line is a solid box (plain colour, very even). */

@@ -36,6 +36,8 @@ class StyleStore(private val context: Context) {
      */
     fun learn(onProgress: (Float, String) -> Unit): StyleProfile {
         val refs = References(context).list()
+        // Measurements from an older version of Edity are studied again.
+        refs.forEach { File(it.file.parentFile, it.file.nameWithoutExtension + ".json").delete() }
         val analyzer = RefAnalyzer(context)
         val stats = refs.mapIndexedNotNull { i, ref ->
             val cached = statsFile(ref.file)
@@ -84,7 +86,7 @@ class StyleStore(private val context: Context) {
         return "Noted: you ${updated.notes.last()}. I'll do that next time."
     }
 
-    private fun statsFile(video: File) = File(video.parentFile, video.nameWithoutExtension + ".json")
+    private fun statsFile(video: File) = File(video.parentFile, "${video.nameWithoutExtension}.v${StyleProfile.STATS_VERSION}.json")
 
     companion object {
         const val AI_FILE = "ai.json"

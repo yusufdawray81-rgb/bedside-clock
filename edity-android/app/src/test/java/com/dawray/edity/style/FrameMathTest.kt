@@ -44,15 +44,4 @@ class FrameMathTest {
         assertEquals(10.0, FrameMath.shotLength(listOf(10.0, 20.0), 30.0)!!, 1e-9)
         assertNull(FrameMath.shotLength(emptyList(), 5.0))
     }
-
-    @Test fun musicBedIsHeardInTheGaps() {
-        // Speech at -20 dB with silent gaps: no music.
-        val talk = DoubleArray(200) { if (it % 5 == 0) -80.0 else -20.0 }
-        assertNull(FrameMath.musicDb(talk))
-        // Music keeps the gaps at -34 dB.
-        val withMusic = DoubleArray(200) { if (it % 5 == 0) -34.0 else -20.0 }
-        val db = FrameMath.musicDb(withMusic)
-        assertNotNull(db)
-        assertEquals(-16.0, db!!, 1e-9)
-    }
 }

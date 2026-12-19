@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import com.dawray.edity.data.ApiKey
 import com.dawray.edity.data.EdiLines
 import com.dawray.edity.data.SettingsStore
+import com.dawray.edity.data.SpeechQuality
 import com.dawray.edity.ui.components.GoldenButton
 import com.dawray.edity.ui.theme.EdityColors
 import kotlinx.coroutines.launch
@@ -67,6 +68,7 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
         mutableStateMapOf<ApiKey, String>().apply { ApiKey.entries.forEach { put(it, store.key(it)) } }
     }
     var musicFolder by remember { mutableStateOf(store.prefs.musicFolderUri) }
+    var speech by remember { mutableStateOf(store.prefs.speechQuality) }
     val context = LocalContext.current
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -112,6 +114,33 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
                 ApiKey.entries.forEach { k ->
                     Spacer(Modifier.height(12.dp))
                     KeyField(k, keys[k].orEmpty()) { keys[k] = it }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Section("Captions speech model") {
+                Text(
+                    "Which model listens to your voice to write the captions. It runs on this phone and downloads once when you first need it.",
+                    style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted,
+                )
+                SpeechQuality.entries.forEach { q ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { speech = q; store.prefs.speechQuality = q }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = speech == q,
+                            onClick = { speech = q; store.prefs.speechQuality = q },
+                            colors = RadioButtonDefaults.colors(selectedColor = EdityColors.Golden),
+                        )
+                        Column(Modifier.padding(start = 6.dp)) {
+                            Text(q.label, style = MaterialTheme.typography.titleMedium)
+                            Text(q.detail, style = MaterialTheme.typography.bodySmall, color = EdityColors.Muted)
+                        }
+                    }
                 }
             }
 

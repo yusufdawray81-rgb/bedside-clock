@@ -21,31 +21,76 @@ object StyleLearner {
     fun combine(stats: List<RefStats>, previous: StyleProfile = StyleProfile()): StyleProfile {
         if (stats.isEmpty()) return previous.copy(references = 0)
         val withCaptions = stats.filter { it.caption != null }
-        val withMusic = stats.filter { it.musicDb != null }
-        val shot = median(stats.mapNotNull { it.shotLength }) ?: previous.shotLength
-        val bpm = median(stats.mapNotNull { it.bpm })
+        val shots = stats.map { Structure.sectionShots(it.cuts, it.duration) }
+        val shot = median(stats.mapNotNull { FrameMath.shotLength(it.cuts, it.duration) }) ?: previous.shotLength
+        fun clampShot(x: Double?) = round((x ?: shot).coerceIn(0.6, 20.0))
+
+        // Title and ending: used if at least half the videos have one.
+        val titles = stats.mapNotNull { it.title }
+        val endings = stats.mapNotNull { it.ending }
+        val title = if (titles.isNotEmpty() && titles.size * 2 >= stats.size) TextStyle(
+            look = captionLook(titles.map { it.look }),
+            y = round(median(titles.map { it.y })!!),
+            seconds = round(median(titles.map { it.to })!!.coerceIn(1.5, 6.0)),
+        ) else null
+        val ending = if (endings.isNotEmpty() && endings.size * 2 >= stats.size) {
+            val words = endings.groupingBy { it.text.lowercase() }.eachCount().maxByOrNull { it.value }!!.key
+            TextStyle(
+                look = captionLook(endings.map { it.look }),
+                y = round(median(endings.map { it.y })!!),
+                seconds = round(median(stats.filter { it.ending != null }.map { it.duration - it.ending!!.from })!!.coerceIn(1.0, 6.0)),
+                text = endings.first { it.text.lowercase() == words }.text,
+            )
+        } else null
+
         val profile = previous.copy(
             references = stats.size,
             caption = if (withCaptions.size * 2 >= stats.size) captionLook(withCaptions.map { it.caption!! }) else null,
             captionY = median(stats.mapNotNull { it.captionY }) ?: previous.captionY,
-            shotLength = round(shot.coerceIn(0.6, 20.0)),
+            shotLength = clampShot(shot),
+            introShot = clampShot(median(shots.map { it.first })),
+            middleShot = clampShot(median(shots.map { it.second })),
+            outroShot = clampShot(median(shots.map { it.third })),
             zoomsPerMinute = round(median(stats.map { it.zoomsPerMinute }) ?: previous.zoomsPerMinute),
             zoomScale = round((median(stats.mapNotNull { it.zoomScale }) ?: previous.zoomScale).coerceIn(1.05, 1.3)),
-            music = withMusic.size * 2 >= stats.size,
-            musicDb = round((median(withMusic.mapNotNull { it.musicDb }) ?: previous.musicDb).coerceIn(-30.0, -3.0)),
-            musicMood = when {
-                bpm == null -> if (shot < 2.0) "energetic" else previous.musicMood
-                bpm >= 125 -> "energetic"
-                bpm < 95 -> "calm"
-                else -> "upbeat"
-            },
+            title = title,
+            ending = ending,
+            pictures = pictures(stats),
             grade = grade(
                 median(stats.map { it.saturation })!!,
                 median(stats.map { it.brightness })!!,
                 median(stats.map { it.warmth })!!,
             ),
         )
-        return profile.copy(feel = describe(profile))
+        val withMood = profile.copy(mood = mood(profile, median(stats.map { it.brightness })!!, median(stats.map { it.saturation })!!))
+        return withMood.copy(feel = describe(withMood))
+    }
+
+    /** How pictures are used across the references. */
+    fun pictures(stats: List<RefStats>): PictureStyle {
+        val events = stats.flatMap { it.pictures }
+        if (events.isEmpty()) return PictureStyle(perMinute = 0.0)
+        val cards = events.filter { !it.full }
+        val inIntro = stats.sumOf { s -> s.pictures.count { it.t < Structure.introLength(s.duration) } }
+        return PictureStyle(
+            perMinute = round(median(stats.map { it.pictures.size / (it.duration / 60.0).coerceAtLeast(0.1) })!!.coerceIn(0.0, 12.0)),
+            full = events.count { it.full } * 2 > events.size,
+            box = if (cards.isEmpty()) null else (0 until 4).map { k -> round(median(cards.map { it.box[k] })!!) },
+            seconds = round(median(events.map { it.d })!!.coerceIn(0.6, 6.0)),
+            inIntro = inIntro >= events.size * 0.2,
+            labels = events.flatMap { it.labels }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(5).map { it.key },
+        )
+    }
+
+    /** The overall feel in a word or two, from pace, zooms and colour. */
+    fun mood(p: StyleProfile, brightness: Double, saturation: Double): String = when {
+        p.pace == "fast" && (p.zoomsPerMinute >= 8 || saturation > 0.4) -> "energetic"
+        p.pace == "fast" -> "punchy"
+        brightness < 0.38 -> "moody"
+        p.pace == "calm" && saturation < 0.3 -> "calm and clean"
+        p.pace == "calm" -> "relaxed"
+        saturation > 0.45 -> "bright and lively"
+        else -> "steady and clear"
     }
 
     /** The caption look most references share: the most common colours, median size and word count. */
@@ -79,23 +124,29 @@ object StyleLearner {
 
     /** One friendly line about the style, used until the on-device model writes a better one. */
     fun describe(p: StyleProfile): String {
-        val cuts = when (p.pace) {
-            "fast" -> "Fast cuts"
-            "calm" -> "Slow, calm cuts"
-            else -> "Steady cuts"
-        } + " about every ${fmt(p.shotLength)} s"
-        val zooms = when {
+        val parts = mutableListOf<String>()
+        parts += (p.mood.ifBlank { "Your style" }).replaceFirstChar { it.uppercase() } +
+            ": cuts about every ${fmt(p.shotLength)} s" + if (p.introShot < p.middleShot * 0.75) " (faster at the start)" else ""
+        parts += when {
             p.zoomsPerMinute < 0.5 -> "no zooms"
             p.zoomsPerMinute >= 12 -> "lots of punch-ins"
             else -> "a punch-in every ${fmt(60 / p.zoomsPerMinute)} s"
         }
-        val captions = p.caption?.let { c ->
+        parts += p.caption?.let { c ->
             val colour = colourName(c.text) + if (c.active != c.text) " and ${colourName(c.active)}" else ""
-            "${if (c.uppercase) "loud " else ""}$colour captions"
+            "${if (c.uppercase) "capital " else ""}$colour captions in ${fontName(c.font)}"
         } ?: "no captions"
-        val music = if (p.music) "${p.musicMood} music" else "no music"
-        return "$cuts, $zooms, $captions, $music."
+        parts += when {
+            p.pictures.perMinute < 0.5 -> "no pictures"
+            p.pictures.full -> "full-screen pictures"
+            else -> "picture cards"
+        }
+        if (p.title != null) parts += "opens with a title"
+        p.ending?.let { parts += "ends with \"${it.text}\"" }
+        return parts.joinToString(", ") + "."
     }
+
+    fun fontName(id: String) = FontMatch.names[id] ?: id
 
     /**
      * Learns from the owner's fixes: [before] is the AI's edit (or the last
@@ -130,13 +181,16 @@ object StyleLearner {
             notes += if (d < 0) "removed ${-d} zoom${if (d < -1) "s" else ""}" else "added $d zoom${if (d > 1) "s" else ""}"
         }
         if (after.overlays.size != before.overlays.size) {
-            p = p.copy(photosPerMinute = round(towards(p.photosPerMinute, after.overlays.size / minutes)))
             notes += if (after.overlays.size < before.overlays.size) "removed stock photos" else "added stock photos"
+            p = p.copy(pictures = p.pictures.copy(perMinute = round(towards(p.pictures.perMinute, after.overlays.size / minutes))))
         }
 
         // Cut tighter or looser.
         if (before.duration > 0 && after.duration < before.duration * 0.9) {
-            p = p.copy(shotLength = round((p.shotLength * 0.9).coerceAtLeast(0.6)))
+            p = p.copy(
+                shotLength = round((p.shotLength * 0.9).coerceAtLeast(0.6)),
+                middleShot = round((p.middleShot * 0.9).coerceAtLeast(0.6)),
+            )
             notes += "cut ${((1 - after.duration / before.duration) * 100).roundToInt()}% more out"
         }
 
@@ -146,12 +200,11 @@ object StyleLearner {
             notes += if (after.grade.filter != before.grade.filter) "picked the ${after.grade.filter} filter" else "changed the colour"
         }
 
-        // Music and title.
-        if (before.music != null && after.music == null) {
-            p = p.copy(music = false)
-            notes += "took the music out"
+        // Title.
+        if (before.hook != null && after.hook == null) {
+            p = p.copy(title = null)
+            notes += "removed the title"
         }
-        if (before.hook != null && after.hook == null) notes += "removed the title"
         else if (before.hook != null && after.hook != null && before.hook.text != after.hook.text) notes += "rewrote the title as \"${after.hook.text}\""
 
         if (notes.isEmpty()) return profile

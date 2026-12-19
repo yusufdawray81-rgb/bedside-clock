@@ -11,11 +11,11 @@ object WhisperLib {
     external fun freeContext(ptr: Long)
 
     /** 16 kHz mono samples in, UTF-8 "startMs\tendMs\ttext" lines out (null on failure). */
-    external fun transcribe(ptr: Long, audio: FloatArray, threads: Int): ByteArray?
+    external fun transcribe(ptr: Long, audio: FloatArray, threads: Int, beam: Int): ByteArray?
 }
 
 /** Loads the model once and transcribes clips with it. Call [close] when done. */
-class Transcriber(modelPath: String) : AutoCloseable {
+class Transcriber(modelPath: String, private val beam: Int = 1) : AutoCloseable {
     private val ctx = WhisperLib.initContext(modelPath)
 
     init {
@@ -26,7 +26,7 @@ class Transcriber(modelPath: String) : AutoCloseable {
         if (audio.isEmpty()) return emptyList()
         // The phone's big cores; more threads than that usually makes whisper slower.
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
-        val raw = WhisperLib.transcribe(ctx, audio, threads) ?: error("Speech-to-text failed on this clip.")
+        val raw = WhisperLib.transcribe(ctx, audio, threads, beam) ?: error("Speech-to-text failed on this clip.")
         return WordParser.parse(src, raw.toString(Charsets.UTF_8))
     }
 

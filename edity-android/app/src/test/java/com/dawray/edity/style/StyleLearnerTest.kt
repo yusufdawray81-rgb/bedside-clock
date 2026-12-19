@@ -15,31 +15,60 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StyleLearnerTest {
-    private fun stats(shot: Double, zooms: Double, caption: CaptionLook?, music: Double?, bpm: Double? = 110.0) = RefStats(
-        duration = 30.0, shotLength = shot, zoomsPerMinute = zooms, zoomScale = 1.15, caption = caption, captionY = 0.7,
-        musicDb = music, bpm = bpm, saturation = 0.4, brightness = 0.5, warmth = 0.05,
+    private fun stats(shot: Double, zooms: Double, caption: CaptionLook?, pictures: List<PictureEvent> = emptyList()) = RefStats(
+        duration = 30.0,
+        cuts = generateSequence(shot) { it + shot }.takeWhile { it < 30.0 }.toList(),
+        zoomsPerMinute = zooms, zoomScale = 1.15, caption = caption, captionY = 0.7,
+        pictures = pictures, saturation = 0.4, brightness = 0.5, warmth = 0.05,
     )
 
-    private val yellow = CaptionLook(text = "#FFFFFF", active = "#FFE14D", uppercase = true, size = 0.08, maxWords = 2)
+    private val white = CaptionLook(text = "#FFFFFF", active = "#FFFFFF", uppercase = true, size = 0.08, maxWords = 2, font = "montserrat")
 
     @Test fun combineTakesMediansAndCommonLook() {
-        val p = StyleLearner.combine(listOf(stats(1.5, 12.0, yellow, -14.0), stats(2.5, 6.0, yellow, -10.0), stats(1.8, 10.0, null, null)))
+        val p = StyleLearner.combine(listOf(stats(1.5, 12.0, white), stats(2.5, 6.0, white), stats(1.8, 10.0, null)))
         assertEquals(3, p.references)
-        assertEquals(1.8, p.shotLength, 1e-9)
+        assertEquals(1.8, p.shotLength, 0.05)
         assertEquals(10.0, p.zoomsPerMinute, 1e-9)
-        assertEquals(yellow, p.caption)
-        assertTrue(p.music)
-        assertEquals(-12.0, p.musicDb, 1e-9)
+        assertEquals(white, p.caption)
         assertEquals("fast", p.pace)
         assertEquals(0.25, p.maxSilence, 1e-9)
-        assertTrue(p.feel.startsWith("Fast cuts"))
+        assertEquals("energetic", p.mood)
+        assertTrue(p.feel, p.feel.startsWith("Energetic: cuts about every"))
+        assertTrue(p.feel, p.feel.contains("Montserrat"))
+        assertTrue(p.feel, p.feel.contains("no pictures"))
     }
 
     @Test fun noCaptionsInMostVideosMeansNoLearnedLook() {
-        val p = StyleLearner.combine(listOf(stats(3.0, 0.0, null, null), stats(3.0, 0.0, yellow, null), stats(3.0, 0.0, null, null)))
+        val p = StyleLearner.combine(listOf(stats(3.0, 0.0, null), stats(3.0, 0.0, white), stats(3.0, 0.0, null)))
         assertNull(p.caption)
-        assertFalse(p.music)
+        assertNull(p.title)
         assertTrue(p.preset().zoomEvery > 1000)
+    }
+
+    @Test fun titleAndEndingNeedHalfTheVideos() {
+        val look = CaptionLook(text = "#FFFFFF", active = "#FFFFFF", font = "bebas")
+        val withTitle = stats(3.0, 5.0, white).copy(
+            title = TextBlock("", look, 0.2, 0.0, 2.5),
+            ending = TextBlock("Follow for more", look, 0.5, 27.0, 30.0),
+        )
+        val p = StyleLearner.combine(listOf(withTitle, withTitle, stats(3.0, 5.0, white)))
+        assertNotNull(p.title)
+        assertEquals("bebas", p.title!!.look.font)
+        assertEquals(2.5, p.title!!.seconds, 1e-9)
+        assertEquals("Follow for more", p.ending!!.text)
+        assertEquals(3.0, p.ending!!.seconds, 1e-9)
+        assertTrue(p.feel.contains("ends with \"Follow for more\""))
+    }
+
+    @Test fun picturesAreLearned() {
+        val full = PictureEvent(t = 6.0, d = 2.0, full = true, box = listOf(0.0, 0.0, 1.0, 1.0), labels = listOf("Food"))
+        val p = StyleLearner.combine(listOf(stats(3.0, 5.0, white, listOf(full, full.copy(t = 15.0))), stats(3.0, 5.0, white, listOf(full))))
+        assertTrue(p.pictures.full)
+        assertEquals(2.0, p.pictures.seconds, 1e-9)
+        assertFalse(p.pictures.inIntro)
+        assertEquals(listOf("Food"), p.pictures.labels)
+        assertEquals(3.0, p.pictures.perMinute, 1e-9)
+        assertTrue(p.feel.contains("full-screen pictures"))
     }
 
     private fun plan(zooms: Int, captions: Captions? = Captions()) = EditPlan(

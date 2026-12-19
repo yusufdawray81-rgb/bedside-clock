@@ -8,7 +8,7 @@ Edity only goes online for these, each one started by you:
 
 | What | When | Where it goes | What is sent |
 | --- | --- | --- | --- |
-| Speech model (57 MB) | First time you add captions or use AI editing | Hugging Face (whisper.cpp page) | Nothing about you, just the download |
+| Speech model (about 550 MB on "Best words", 57 MB on "Fast") | First time you add captions or use AI editing | Hugging Face (whisper.cpp page) | Nothing about you, just the download |
 | Edi's brain (1.6 GB) | Only when you tap "Download Edi's brain" and confirm | Hugging Face (Google's litert-community page) | Nothing about you, just the download |
 | Stock photos | Only if you typed an Unsplash key in Settings | Unsplash | Search words (yours in the Overlay tool, or words from your video in AI editing) |
 

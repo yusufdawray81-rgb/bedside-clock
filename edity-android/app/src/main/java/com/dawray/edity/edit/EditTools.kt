@@ -33,7 +33,7 @@ class EditTools(private val context: Context) {
     fun captions(plan: EditPlan, onProgress: (Float, String) -> Unit, defaults: Captions? = null): EditPlan {
         val models = ModelStore(context)
         if (!models.isReady) {
-            onProgress(0f, "Downloading my ears (about 57 MB, only once)…")
+            onProgress(0f, "Downloading my ears (${models.sizeLabel}, only once)…")
             try {
                 models.ensure { p -> onProgress(p * 0.3f, "Downloading my ears: ${(p * 100).toInt()}%") }
             } catch (e: Exception) {
@@ -45,7 +45,7 @@ class EditTools(private val context: Context) {
         val words = plan.words.toMutableList()
         if (todo.isNotEmpty()) {
             val transcriber = try {
-                Transcriber(models.file.path)
+                Transcriber(models.file.path, models.beam)
             } catch (e: IllegalStateException) {
                 models.delete()
                 throw e

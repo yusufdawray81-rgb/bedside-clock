@@ -82,3 +82,17 @@ Small design choices made while building, newest last. The PRD (docs/PRD.md) win
 - **Ask Edi** understands common requests with word rules first (instant, offline) and asks the brain only when the rules don't match.
 - **Stock photos in the editor** come from Unsplash with the owner's key; the photographer is credited on the layer.
 - Safety pass: see `docs/SAFETY.md`.
+
+## Exact-style learning (2026-12-19)
+
+The owner asked Edity to learn exactly how their reference videos are edited, minus the music, and to drop the yellow caption default.
+
+- **Structure: opening, middle and ending.** Cuts are timed per video; the first 5 s (or first fifth) and the last 5 s are measured separately from the middle, so an edit can cut faster at the start like the references. Where a clip has no real cut for longer than the learned pace, Edity adds jump-zoom "cuts" (instant punch-in, then back out on the next one), snapped to the start of a word.
+- **Title and closing line** are found with text recognition: text near the top in the opening seconds that isn't the captions and isn't on screen all video (that's a username). The ending keeps its words ("Follow for more"). Each is used only if at least half the references have one; otherwise AI edits get no title.
+- **Pictures:** cut-aways (frames with no face in a talking video) and cards (a still box that pops up beside the face). Edity learns how often, how long, where cards sit, whether they show in the opening, and what they show (ML Kit image labelling, bundled model). AI edits then place Unsplash photos the same way and ask for the same kinds of picture.
+- **Fonts are matched by shape.** The words read in a video are drawn in each of Edity's fonts and compared (width for height, how heavy). Bundled OFL fonts added for this: Montserrat ExtraBold, Poppins ExtraBold, Bebas Neue, Anton, Archivo Black.
+- **Mood** is one or two words from pace, zooms and colour; the colour grade still leans the way the references do.
+- **Music is not learned** (owner's choice). Music still comes from the owner's music folder.
+- **No yellow.** The default caption highlight is white; a highlight colour is used only when it clearly shows in the owner's videos (40% of caption lines). The default title is white on a dark box.
+- **Speech-to-text:** captions now use whisper large-v3-turbo (q5_0, about 550 MB, beam search 5) by default, downloaded once. If it can't be downloaded or doesn't fit, Edity falls back to the small model. Settings has "Best words" / "Fast".
+- Reference stats are cached per video as `<name>.v2.json`, so old caches are re-measured once.

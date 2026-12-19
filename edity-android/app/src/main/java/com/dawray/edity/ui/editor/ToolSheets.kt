@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -153,6 +154,10 @@ fun TextSheet(initial: Layer, onCancel: () -> Unit, onDone: (Layer) -> Unit) {
                         "mono" -> FontFamily.Monospace
                         "hand" -> FontFamily.Cursive
                         "clean" -> FontFamily.SansSerif
+                        "poppins" -> FontFamily(Font(com.dawray.edity.R.font.poppins_extrabold))
+                        "bebas" -> FontFamily(Font(com.dawray.edity.R.font.bebas_neue))
+                        "anton" -> FontFamily(Font(com.dawray.edity.R.font.anton))
+                        "archivo" -> FontFamily(Font(com.dawray.edity.R.font.archivo_black))
                         else -> null
                     }
                     Chip(name, layer.font == id, { layer = layer.copy(font = id) }, family)

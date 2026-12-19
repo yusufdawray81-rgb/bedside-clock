@@ -32,6 +32,8 @@ class Extras(
         music: Boolean = true,
         /** Edi's brain picking photo moments; null (or a null answer) uses the offline guess. */
         picker: ((List<com.dawray.edity.look.TimedWord>, Int) -> List<PhotoPick>?)? = null,
+        /** How the owner's videos use pictures; null uses the defaults. */
+        pictureStyle: com.dawray.edity.style.PictureStyle? = null,
     ): EditPlan {
         val (outW, outH) = if (plan.aspect == "16:9") 1920 to 1080 else 1080 to 1920
         val outFaces = faces.values.filterNotNull().map { Layout.toOutput(it.box, it.frameW, it.frameH, outW, outH) }
@@ -44,9 +46,15 @@ class Extras(
         }
 
         // Photos.
-        val photos = runCatching { photos(plan, style, outFaces, dir, outW, outH, picker) }.getOrDefault(emptyList())
+        val spot = pictureStyle?.let { spotFor(it, plan) }
+        val photos = runCatching { photos(plan, style, outFaces, dir, outW, outH, picker, pictureStyle, spot) }.getOrDefault(emptyList())
 
-        var result = ExtrasBuilder.apply(plan, style, track, photos, outFaces)
+        var result = ExtrasBuilder.apply(
+            plan, style, track, photos, outFaces,
+            spot = spot,
+            showFor = pictureStyle?.seconds ?: Photos.SHOW_FOR,
+            full = pictureStyle?.full ?: false,
+        )
 
         // Mix music and sound effects into one bed track.
         report(0.95f, "Mixing the beat and the whooshes…")
@@ -79,19 +87,28 @@ class Extras(
         outW: Int,
         outH: Int,
         picker: ((List<com.dawray.edity.look.TimedWord>, Int) -> List<PhotoPick>?)?,
+        pictureStyle: com.dawray.edity.style.PictureStyle?,
+        learnedSpot: Pair<com.dawray.edity.look.Box, Double>?,
     ): List<FetchedPhoto> {
         val unsplashKey = settings.key(ApiKey.Unsplash)
         if (unsplashKey.isBlank()) return emptyList()
         val words = Timeline(plan).words()
         val duration = Timeline(plan).duration
-        val count = Photos.target(duration, style.photosPerMinute)
+        val count = if (pictureStyle != null) {
+            if (duration < 4) 0 else Math.round(duration / 60.0 * pictureStyle.perMinute).toInt()
+        } else {
+            Photos.target(duration, style.photosPerMinute)
+        }
         if (count == 0) return emptyList()
-        val spot = Photos.place(faces, plan.hook?.let { Layout.hookBox(it.top) }) ?: return emptyList()
+        val spot = learnedSpot ?: Photos.place(faces, plan.hook?.let { Layout.hookBox(it.top) }) ?: return emptyList()
         report(0.88f, "Picking photos to match what you said…")
 
         // Edi's brain picks the moments when it's downloaded; otherwise the transcript's longer nouns.
         val smart = picker?.let { runCatching { it(words, count) }.getOrNull() }
-        val picks = Photos.spread(smart.orEmpty() + Photos.candidates(words), count, duration, skipBefore = plan.hook?.end ?: 0.0)
+        val hookEnd = plan.hook?.end ?: 0.0
+        val skip = if (pictureStyle == null || pictureStyle.inIntro) hookEnd else maxOf(hookEnd, com.dawray.edity.style.Structure.introLength(duration))
+        val gap = if (pictureStyle == null) 4.0 else (60.0 / pictureStyle.perMinute.coerceAtLeast(0.1) * 0.6).coerceIn(1.5, 4.0)
+        val picks = Photos.spread(smart.orEmpty() + Photos.candidates(words), count, duration, skipBefore = skip, minGap = gap)
 
         val box = spot.first
         val w = (box.width * outW).toInt()
@@ -111,6 +128,14 @@ class Extras(
                 FetchedPhoto(pick, url, file, photo.author, photo.authorUrl)
             }.getOrNull()
         }
+    }
+
+    /** The learned picture spot: the whole frame for cut-aways, or the box the owner's videos use. */
+    private fun spotFor(p: com.dawray.edity.style.PictureStyle, plan: EditPlan): Pair<com.dawray.edity.look.Box, Double>? {
+        val captionY = plan.captions?.y ?: 0.66
+        if (p.full) return com.dawray.edity.look.Box(0.0, 0.0, 1.0, 1.0) to captionY
+        val b = p.box ?: return null
+        return com.dawray.edity.look.Box(b[0], b[1], (b[0] + b[2]).coerceAtMost(1.0), (b[1] + b[3]).coerceAtMost(1.0)) to captionY
     }
 
     companion object {

@@ -7,6 +7,8 @@ import kotlin.math.pow
 object Zooms {
     const val EASE_IN = 0.25
     const val EASE_OUT = 0.30
+    /** A zoom that snaps in and out, so it reads as a cut. */
+    const val CUT = "cut"
 
     /**
      * Chooses zooms from emphasis words, at most one every [minGap] seconds and
@@ -41,6 +43,7 @@ object Zooms {
         val z = zooms.firstOrNull { t >= it.t && t < it.t + it.d } ?: return Triple(1.0, 0.5, 0.5)
         val local = t - z.t
         val amount = when {
+            z.ease == CUT -> 1.0
             local < EASE_IN -> easeOutCubic(local / EASE_IN)
             local > z.d - EASE_OUT -> easeOutCubic((z.d - local) / EASE_OUT)
             else -> 1.0

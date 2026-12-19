@@ -33,7 +33,7 @@ class References(private val context: Context) {
         ref.file.delete()
         ref.cover?.delete()
         // What was measured in it (see style/StyleStore).
-        File(root, ref.file.nameWithoutExtension + ".json").delete()
+        root.listFiles { f: File -> f.name.startsWith(ref.file.nameWithoutExtension) && f.extension == "json" }?.forEach { it.delete() }
     }
 
     private fun writeCover(video: File) {
