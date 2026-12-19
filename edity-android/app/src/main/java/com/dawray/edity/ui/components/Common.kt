@@ -53,3 +53,28 @@ fun EdiSays(line: String, modifier: Modifier = Modifier) {
         Text(line, style = MaterialTheme.typography.bodyLarge)
     }
 }
+
+/** A second, calmer action next to the golden one. */
+@Composable
+fun QuietButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = EdityColors.SurfaceHigh,
+            contentColor = EdityColors.Cream,
+            disabledContainerColor = EdityColors.Surface,
+            disabledContentColor = EdityColors.Muted,
+        ),
+        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 16.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 54.dp),
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge)
+    }
+}

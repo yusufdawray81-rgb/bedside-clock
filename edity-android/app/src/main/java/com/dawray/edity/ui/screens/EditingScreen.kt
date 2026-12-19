@@ -39,7 +39,7 @@ import com.dawray.edity.ui.theme.EdityColors
 
 /** PRD screen 3: Edi animated, each pipeline step ticks off with a joke line, and a progress bar. */
 @Composable
-fun EditingScreen(job: EditJob, onDone: (String) -> Unit, onBack: () -> Unit) {
+fun EditingScreen(job: EditJob, onDone: (String, Int) -> Unit, onBack: () -> Unit) {
     val state by job.state.collectAsState()
     // Long edits: keep the screen awake while Edi works.
     val view = LocalView.current
@@ -48,7 +48,7 @@ fun EditingScreen(job: EditJob, onDone: (String) -> Unit, onBack: () -> Unit) {
         onDispose { view.keepScreenOn = false }
     }
     LaunchedEffect(state) {
-        (state as? EditState.Done)?.let { onDone(it.projectId) }
+        (state as? EditState.Done)?.let { onDone(it.projectId, it.count) }
     }
     Column(
         Modifier

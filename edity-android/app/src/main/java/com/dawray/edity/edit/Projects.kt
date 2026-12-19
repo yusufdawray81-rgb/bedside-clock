@@ -102,7 +102,7 @@ class Projects(private val context: Context) {
             )
         }.sortedByDescending { it.updatedAt }
 
-    private fun sizeOf(uri: Uri): Long = runCatching {
+    private fun sizeOf(uri: Uri): Long = if (uri.scheme == "file") File(uri.path.orEmpty()).length() else runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
             if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
         } ?: 0L

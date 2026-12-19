@@ -40,6 +40,7 @@ import com.dawray.edity.ui.components.Cover
 import com.dawray.edity.ui.components.Edi
 import com.dawray.edity.ui.components.EdiSays
 import com.dawray.edity.ui.components.GoldenButton
+import com.dawray.edity.ui.components.QuietButton
 import com.dawray.edity.ui.components.ReferenceRow
 import com.dawray.edity.ui.components.rememberVideoPicker
 import com.dawray.edity.ui.theme.EdityColors
@@ -49,8 +50,9 @@ import kotlinx.coroutines.withContext
 
 /** AI editing tab: your reference videos, what Edi learned from them, and one button that edits your clips. */
 @Composable
-fun AiEditingScreen(onEditClips: (List<String>) -> Unit, bottomPadding: Dp) {
+fun AiEditingScreen(onEditClips: (List<String>) -> Unit, onFindClips: (String) -> Unit, bottomPadding: Dp) {
     val pick = rememberVideoPicker { uris -> onEditClips(uris.map { it.toString() }) }
+    val pickLong = rememberVideoPicker { uris -> uris.firstOrNull()?.let { onFindClips(it.toString()) } }
     var refsVersion by remember { mutableStateOf(0) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = bottomPadding + 16.dp),
@@ -64,6 +66,14 @@ fun AiEditingScreen(onEditClips: (List<String>) -> Unit, bottomPadding: Dp) {
             }
             Spacer(Modifier.height(16.dp))
             GoldenButton("Edit my clips", onClick = pick)
+            Spacer(Modifier.height(8.dp))
+            QuietButton("Find the best clips in a long video", onClick = pickLong)
+            Text(
+                "Pick one long video (like your weekly YouTube video). I find the 3 moments most likely to do well as Shorts and edit each one.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = EdityColors.Muted,
+                modifier = Modifier.padding(top = 6.dp),
+            )
         }
         Text(
             "Your style",

@@ -8,6 +8,7 @@ import com.dawray.edity.data.EdiLines
 import com.dawray.edity.data.SettingsStore
 import com.dawray.edity.data.presetById
 import com.dawray.edity.ai.Brain
+import com.dawray.edity.ai.ClipFinder
 import com.dawray.edity.ai.Prompts
 import com.dawray.edity.extras.PhotoPick
 import com.dawray.edity.look.Timeline
@@ -46,7 +47,8 @@ enum class Step(val label: String) {
 sealed interface EditState {
     data object Idle : EditState
     data class Running(val step: Step, val detail: String, val progress: Float) : EditState
-    data class Done(val projectId: String) : EditState
+    /** [count] is how many projects were made (clip finding makes several). */
+    data class Done(val projectId: String, val count: Int = 1) : EditState
     data class Failed(val message: String) : EditState
 }
 
@@ -78,7 +80,32 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         _state.value = EditState.Running(step, detail, progress)
     }
 
-    private fun run(clips: List<String>, styleId: String): String {
+    /** Finds the best [count] short clips in one long video and edits each one in your style. */
+    fun startClips(video: String, count: Int = 3) {
+        if (job?.isActive == true) return
+        job = viewModelScope.launch {
+            _state.value = try {
+                withContext(Dispatchers.Default) { runClips(video, count) }
+            } catch (e: Exception) {
+                EditState.Failed(e.message ?: "Something went wrong.")
+            }
+        }
+    }
+
+    /** What every edit needs first: the speech model, your style, and every word heard. */
+    private class Prepared(
+        val sources: List<Source>,
+        val words: List<Word>,
+        val audio: Map<String, FloatArray>,
+        val profile: StyleProfile?,
+        val styles: StyleStore,
+        val brain: Brain,
+    ) {
+        /** Where the face is in each source, found once and shared by every clip. */
+        var faces: Map<String, com.dawray.edity.look.FaceInfo?>? = null
+    }
+
+    private fun prepare(clips: List<String>, transcribeTo: Float): Prepared {
         val ctx = getApplication<Application>()
         val models = ModelStore(ctx)
         val needsDownload = !models.isReady
@@ -104,10 +131,10 @@ class EditJob(app: Application) : AndroidViewModel(app) {
             null
         }
         val profile: StyleProfile? = (learnedNow ?: styles.load())?.takeIf { it.learned }
-        val brain = Brain(ctx)
 
         report(Step.Merge, base)
         val sources = clips.mapIndexed { i, uri -> Source("c${i + 1}", uri, durationOf(Uri.parse(uri))) }
+        require(sources.any { it.duration > 0.0 }) { "I couldn't open that video." }
 
         val words = mutableListOf<Word>()
         val audio = mutableMapOf<String, FloatArray>()
@@ -119,33 +146,82 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         }
         transcriber.use { whisper ->
             sources.forEachIndexed { i, source ->
-                val share = (0.8f - base) / sources.size
-                report(Step.Transcribe, base + share * i, "Listening to clip ${i + 1} of ${sources.size}…")
+                val share = (transcribeTo - base) / sources.size
+                report(Step.Transcribe, base + share * i, if (sources.size == 1) "Listening to every word…" else "Listening to clip ${i + 1} of ${sources.size}…")
                 val samples = AudioDecoder.decode(ctx, Uri.parse(source.uri))
                 audio[source.id] = samples
                 words += whisper.words(source.id, samples)
             }
         }
+        return Prepared(sources, words, audio, profile, styles, Brain(ctx))
+    }
 
+    private fun run(clips: List<String>, styleId: String): String {
+        val prep = prepare(clips, 0.8f)
         report(Step.Cut, 0.8f)
         val cut = CleanCut.plan(
-            if (profile != null) StyleProfile.ID else styleId,
-            sources,
-            words,
-            CleanCut.Settings(maxSilence = profile?.maxSilence ?: 0.4),
+            if (prep.profile != null) StyleProfile.ID else styleId,
+            prep.sources,
+            prep.words,
+            CleanCut.Settings(maxSilence = prep.profile?.maxSilence ?: 0.4),
         )
+        try {
+            return finish(prep, cut, styleId, 0.82f, 0.98f)
+        } finally {
+            prep.brain.close()
+        }
+    }
 
-        report(Step.Look, 0.82f, "Finding your face so nothing covers it…")
-        val faces = sources.associate { it.id to FaceFinder.find(ctx, Uri.parse(it.uri), it.duration) }
+    private fun runClips(video: String, count: Int): EditState {
+        val prep = prepare(listOf(video), 0.6f)
+        report(Step.Cut, 0.6f, "Hunting for your best moments…")
+        val marked = CleanCut.markRetakes(prep.sources, CleanCut.markFillers(prep.words), CleanCut.Settings())
+        val found = ClipFinder.find(prep.sources, marked, count)
+        if (found.isEmpty()) {
+            throw IllegalStateException("I couldn't find a 20 to 60 second moment with talking in it. Clip finding works best on videos over 2 minutes.")
+        }
+        val ids = mutableListOf<String>()
+        try {
+            found.forEachIndexed { i, clip ->
+                val from = 0.62f + 0.36f * i / found.size
+                val to = 0.62f + 0.36f * (i + 1) / found.size
+                report(Step.Look, from, "Editing clip ${i + 1} of ${found.size}…")
+                val inside = prep.words.filter { it.src == clip.src && it.t >= clip.from - 1e-6 && it.end <= clip.to + 1e-6 }
+                val cut = CleanCut.plan(
+                    if (prep.profile != null) StyleProfile.ID else presetDefault,
+                    prep.sources,
+                    inside,
+                    CleanCut.Settings(maxSilence = prep.profile?.maxSilence ?: 0.4),
+                )
+                val name = "Clip ${i + 1}: " + clip.opening.split(" ").take(6).joinToString(" ").trimEnd(',', '.', '?', '!')
+                ids += finish(prep, cut.copy(name = name), presetDefault, from, to, quiet = true)
+            }
+        } finally {
+            prep.brain.close()
+        }
+        return EditState.Done(ids.first(), ids.size)
+    }
+
+    private val presetDefault: String get() = com.dawray.edity.data.StylePresets.first().id
+
+    /** Captions, title, zooms, photos and sound on a cut plan, then saves it. Returns the project id. */
+    private fun finish(prep: Prepared, cut: com.dawray.edity.plan.EditPlan, styleId: String, from: Float, to: Float, quiet: Boolean = false): String {
+        val ctx = getApplication<Application>()
+        val profile = prep.profile
+        val brain = prep.brain
+        val sources = prep.sources
+        fun at(f: Float) = from + (to - from) * f
+        if (!quiet) report(Step.Look, at(0f), "Finding your face so nothing covers it…")
+        val faces = prep.faces ?: sources.associate { it.id to FaceFinder.find(ctx, Uri.parse(it.uri), it.duration) }.also { prep.faces = it }
         // Edi's brain (if downloaded) writes the title; otherwise the opening words.
         val aiHook = if (brain.isReady) {
-            report(Step.Look, 0.83f, "Thinking up a title (this takes a moment on the phone)…")
+            if (!quiet) report(Step.Look, at(0.1f), "Thinking up a title (this takes a moment on the phone)…")
             brain.ask(Prompts.hook(LookBuilder.transcript(cut), profile), temperature = 0.6f)?.let(Prompts::readHook)
         } else {
             null
         }
         val style = profile?.preset() ?: presetById(styleId)
-        var looked = LookBuilder.apply(cut, style, audio, faces, aiHook)
+        var looked = LookBuilder.apply(cut, style, prep.audio, faces, aiHook)
         if (profile != null) looked = StyleApply.apply(looked, profile, faces[sources.first().id]?.let { it.eyeX to it.eyeY })
 
         val projects = Projects(ctx)
@@ -153,7 +229,7 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         val dir = projects.dir(id)
         val picker: ((List<com.dawray.edity.look.TimedWord>, Int) -> List<PhotoPick>?)? = if (brain.isReady) {
             { words, count ->
-                report(Step.Extras, 0.87f, "Choosing photo moments…")
+                if (!quiet) report(Step.Extras, at(0.3f), "Choosing photo moments…")
                 brain.ask(Prompts.photos(words, count, profile?.pictures?.labels.orEmpty()))?.let(Prompts::readPhotos)?.mapNotNull { (word, search) ->
                     val key = word.lowercase().filter { it.isLetterOrDigit() }
                     words.firstOrNull { it.text.lowercase().filter { c -> c.isLetterOrDigit() } == key }?.let { PhotoPick(it, search) }
@@ -162,12 +238,13 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         } else {
             null
         }
-        val plan = Extras(ctx, settings = SettingsStore(ctx), report = { p, line -> report(Step.Extras, p, line) })
+        val plan = Extras(ctx, settings = SettingsStore(ctx), report = { p, line -> report(Step.Extras, at(0.3f + 0.6f * p.coerceIn(0f, 1f)), line) })
             .add(looked, style, faces, dir, seed = id.toLong(), music = profile?.music ?: true, picker = picker, pictureStyle = profile?.pictures)
-        brain.close()
-        report(Step.Save, 0.98f)
+        report(Step.Save, at(0.95f))
         val saved = projects.save(plan, id)
-        styles.rememberAiEdit(dir, plan)
+        prep.styles.rememberAiEdit(dir, plan)
+        // Ids are the time in ms: make sure the next project can't get the same one.
+        Thread.sleep(2)
         return saved
     }
 

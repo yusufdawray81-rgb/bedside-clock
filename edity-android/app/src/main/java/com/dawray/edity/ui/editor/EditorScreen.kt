@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.Filter
@@ -144,7 +145,7 @@ import kotlin.math.roundToInt
 /** The editor: preview on top, timeline in the middle, tools along the bottom. */
 @OptIn(UnstableApi::class)
 @Composable
-fun EditorScreen(projectId: String, onClose: () -> Unit) {
+fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 1) {
     val context = LocalContext.current
     val initial = remember(projectId) { Projects(context).load(projectId)?.plan }
     if (initial == null) {
@@ -302,6 +303,9 @@ fun EditorScreen(projectId: String, onClose: () -> Unit) {
         }
     }
 
+    LaunchedEffect(projectId) {
+        if (clipsMade > 1) state.edi("I made $clipsMade clips. This is the strongest one; the others are in Projects.", 7)
+    }
     var fullscreen by remember { mutableStateOf(false) }
     var cutoutNext by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
@@ -339,6 +343,18 @@ fun EditorScreen(projectId: String, onClose: () -> Unit) {
         }) {
             state.edi("Captions are in. Tap Captions to restyle or fix a word.", 4)
             sheet = Sheet.Captions
+        }
+    }
+
+    /** Edit by script: listens first if some clips haven't been heard yet. */
+    fun openScript() {
+        val heard = state.committed.words.map { it.src }.toSet()
+        if (state.committed.segments.all { it.src in heard }) { player.pause(); sheet = Sheet.Script; return }
+        player.pause()
+        state.runJob("Writing down every word…", ::say, { progress ->
+            tools.captions(state.committed, progress, turnOn = false)
+        }) {
+            sheet = Sheet.Script
         }
     }
 
@@ -588,6 +604,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit) {
                     }
                     null -> ToolRow(
                         listOf(
+                            Tool("Script", Icons.Rounded.Description) { openScript() },
                             Tool("Audio", Icons.Rounded.MusicNote) { addAudio.launch(arrayOf("audio/*")) },
                             Tool("Text", Icons.Rounded.TextFields) { sheet = Sheet.Text(null) },
                             Tool("Voice", Icons.Rounded.Mic) { sheet = Sheet.Voice },
@@ -677,6 +694,18 @@ fun EditorScreen(projectId: String, onClose: () -> Unit) {
             onRemove = { sheet = null; state.commit(state.committed.copy(captions = null)) },
             onDismiss = { sheet = null },
         )
+        Sheet.Script -> ScriptSheet(
+            plan = state.committed,
+            onCut = { words, picked ->
+                val next = com.dawray.edity.edit.ScriptOps.cut(state.committed, words, picked)
+                if (next == state.committed) say("I can't cut every word. Leave something to watch!") else {
+                    state.commit(next)
+                    state.edi(if (picked.size == 1) "Cut. Nobody will know." else "${picked.size} words gone. Tighter already.")
+                }
+            },
+            onSeek = { t -> scope.launch { scroll.scrollTo((t * pps).roundToInt()) } },
+            onDismiss = { if (sheet == Sheet.Script) sheet = null },
+        )
         Sheet.Overlay -> OverlaySheet(
             onFromPhone = { pickPhoto(false) },
             onStock = { p, api -> addStockPhoto(p, api) },
@@ -738,6 +767,7 @@ private sealed interface Sheet {
     data object Buddy : Sheet
     data object Doodle : Sheet
     data object Overlay : Sheet
+    data object Script : Sheet
 }
 
 private fun timelineHeight(plan: EditPlan) =

@@ -96,3 +96,12 @@ The owner asked Edity to learn exactly how their reference videos are edited, mi
 - **No yellow.** The default caption highlight is white; a highlight colour is used only when it clearly shows in the owner's videos (40% of caption lines). The default title is white on a dark box.
 - **Speech-to-text:** captions now use whisper large-v3-turbo (q5_0, about 550 MB, beam search 5) by default, downloaded once. If it can't be downloaded or doesn't fit, Edity falls back to the small model. Settings has "Best words" / "Fast".
 - Reference stats are cached per video as `<name>.v2.json`, so old caches are re-measured once.
+
+## AI research update (2026-12-19, overnight)
+
+Research notes: `docs/AI-RESEARCH.md`.
+
+- **Script tool (edit by transcript).** Every word you said, in play order, as paragraphs. Tap words (or "Pick a range", or "Pick ums") and Cut. Each cut takes half the pause on either side so the rhythm stays natural; text, photos and zooms after it move with the footage (`edit/ScriptOps.kt`, unit-tested). Words aren't marked as cut in the plan: anything outside the kept clips simply doesn't play, so undo brings it straight back. If a clip hasn't been heard yet, Script listens first without turning captions on.
+- **Find the best clips.** One long video in, the 3 best 20-60 s moments out, each fully AI-edited in your style as its own project named "Clip 1: <opening words>". Scoring is offline rules (`ai/ClipFinder.kt`, unit-tested); see the research note. The face is found once and shared by all clips.
+- **Share to Edity.** Gallery/Camera "Share" opens Edity with three choices: edit in my style, find the best clips, edit it myself. Shared videos keep a lasting permission when the sharing app allows; otherwise they're copied into Edity's storage (only if 500 MB stays free) so the project opens tomorrow. Copies no project uses are deleted after a day. Edity is `singleTask` so a share lands in the open app.
+- **Not added (on purpose):** voice cloning, avatars and eye-contact fixes need cloud models or would send your face and voice off the phone.

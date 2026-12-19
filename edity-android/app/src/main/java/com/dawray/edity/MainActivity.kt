@@ -1,6 +1,21 @@
 package com.dawray.edity
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
+import com.dawray.edity.data.Imports
+import com.dawray.edity.edit.Projects
+import com.dawray.edity.ui.screens.ShareChoice
+import com.dawray.edity.ui.screens.ShareDialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -19,14 +34,50 @@ import com.dawray.edity.ui.screens.SettingsScreen
 import com.dawray.edity.ui.theme.EdityTheme
 
 class MainActivity : ComponentActivity() {
+    /** Videos shared into Edity from another app, waiting for "what shall we do?". */
+    private var shared by mutableStateOf<List<Uri>?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        Imports.fromIntent(intent)?.let { shared = it }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) shared = Imports.fromIntent(intent)
+        // Tidy copies of shared videos that no project uses any more.
+        Thread {
+            runCatching {
+                val used = Projects(applicationContext).recent().flatMap { p -> p.plan.sources.map { it.uri } }.toSet()
+                Imports(applicationContext).cleanUp(used)
+            }
+        }.start()
         val store = SettingsStore(applicationContext)
         setContent {
             EdityTheme {
                 val editJob: EditJob = viewModel()
                 val nav = rememberNavController()
+                val scope = rememberCoroutineScope()
+                shared?.let { uris ->
+                    ShareDialog(
+                        uris = uris,
+                        onDismiss = { shared = null },
+                        onChoice = { choice, kept ->
+                            shared = null
+                            store.prefs.onboarded = true
+                            when (choice) {
+                                ShareChoice.Ai -> { editJob.start(kept, StylePresets.first().id); nav.navigate("ai-run") }
+                                ShareChoice.Clips -> { editJob.startClips(kept.first()); nav.navigate("ai-run") }
+                                ShareChoice.Normal -> scope.launch {
+                                    val id = withContext(Dispatchers.IO) { runCatching { Projects(applicationContext).create(kept) }.getOrNull() }
+                                    if (id != null) nav.navigate("editor/$id")
+                                }
+                            }
+                        },
+                    )
+                }
                 NavHost(navController = nav, startDestination = if (store.prefs.onboarded) "main" else "onboarding") {
                     composable("onboarding") {
                         OnboardingScreen(onDone = {
@@ -43,23 +94,31 @@ class MainActivity : ComponentActivity() {
                                 editJob.start(clips, StylePresets.first().id)
                                 nav.navigate("ai-run")
                             },
+                            onFindClips = { video ->
+                                editJob.startClips(video)
+                                nav.navigate("ai-run")
+                            },
                             onSettings = { nav.navigate("settings") },
                         )
                     }
                     composable("ai-run") {
                         EditingScreen(
                             job = editJob,
-                            onDone = { id ->
+                            onDone = { id, count ->
                                 editJob.reset()
-                                nav.navigate("editor/$id") { popUpTo("main") }
+                                nav.navigate("editor/$id?made=$count") { popUpTo("main") }
                             },
                             onBack = { nav.popBackStack() },
                         )
                     }
-                    composable("editor/{id}") { entry ->
+                    composable(
+                        "editor/{id}?made={made}",
+                        arguments = listOf(navArgument("made") { type = NavType.IntType; defaultValue = 1 }),
+                    ) { entry ->
                         EditorScreen(
                             projectId = entry.arguments?.getString("id").orEmpty(),
                             onClose = { nav.popBackStack() },
+                            clipsMade = entry.arguments?.getInt("made") ?: 1,
                         )
                     }
                     composable("settings") {

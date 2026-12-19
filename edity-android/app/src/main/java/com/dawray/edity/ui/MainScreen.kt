@@ -52,6 +52,7 @@ fun MainScreen(
     store: SettingsStore,
     onOpenProject: (String) -> Unit,
     onAiEdit: (List<String>) -> Unit,
+    onFindClips: (String) -> Unit,
     onSettings: () -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.Projects) }
@@ -60,7 +61,7 @@ fun MainScreen(
         Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             when (tab) {
                 Tab.Projects -> ProjectsScreen(store, onOpen = onOpenProject, onSettings = onSettings, bottomPadding = barSpace)
-                Tab.Ai -> AiEditingScreen(onEditClips = onAiEdit, bottomPadding = barSpace)
+                Tab.Ai -> AiEditingScreen(onEditClips = onAiEdit, onFindClips = onFindClips, bottomPadding = barSpace)
                 Tab.Normal -> NormalEditingScreen(onOpen = onOpenProject, bottomPadding = barSpace)
             }
         }
