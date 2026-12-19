@@ -436,7 +436,7 @@ private fun ItemBox(
             .background(color)
             .then(if (selected) Modifier.border(2.dp, EdityColors.Golden, RoundedCornerShape(8.dp)) else Modifier)
             .pointerInput(Unit) { detectTapGestures { currentSelect() } }
-            .then(if (!selected) Modifier else Modifier.dragging(state) { p, dx -> currentMove(p, dx / currentPps) }),
+            .then(if (!selected) Modifier else Modifier.dragging(state) { p, dx -> currentMove(p, (dx / currentPps).toDouble()) }),
     ) {
         background()
         Text(
@@ -450,12 +450,12 @@ private fun ItemBox(
         if (selected) {
             Box(
                 Modifier.align(Alignment.CenterStart).width(HandleW).fillMaxHeight().background(EdityColors.Golden)
-                    .dragging(state) { p, dx -> currentLeft(p, dx / currentPps) },
+                    .dragging(state) { p, dx -> currentLeft(p, (dx / currentPps).toDouble()) },
                 contentAlignment = Alignment.Center,
             ) { Grip() }
             Box(
                 Modifier.align(Alignment.CenterEnd).width(HandleW).fillMaxHeight().background(EdityColors.Golden)
-                    .dragging(state) { p, dx -> currentRight(p, dx / currentPps) },
+                    .dragging(state) { p, dx -> currentRight(p, (dx / currentPps).toDouble()) },
                 contentAlignment = Alignment.Center,
             ) { Grip() }
         }
