@@ -402,6 +402,17 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 1) {
             when (c.id) {
                 "captions_on" -> openCaptions()
                 "remove_pauses" -> removePauses()
+                "script" -> openScript()
+                "remove_ums" -> {
+                    var found = 0
+                    state.runJob("Listening for ums…", ::say, { progress ->
+                        val heard = tools.captions(state.committed, progress, turnOn = false)
+                        val words = com.dawray.edity.edit.ScriptOps.words(heard)
+                        val ums = com.dawray.edity.edit.ScriptOps.fillers(words, heard)
+                        found = ums.size
+                        com.dawray.edity.edit.ScriptOps.cut(heard, words, ums)
+                    }) { state.edi(if (found > 0) "$found um${if (found == 1) "" else "s"} gone. You sound sharp." else "No ums found. Smooth talker.", 4) }
+                }
                 "clean_sound" -> cleanSound()
                 "title" -> {
                     val next = if (c.value.isBlank()) null else EdiActions.apply(state.committed, c, profile)

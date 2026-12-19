@@ -29,6 +29,8 @@ object EdiCommands {
         Kind("louder", "Louder", listOf(listOf("louder"), listOf("volume", "up"), listOf("can't", "hear"), listOf("too", "quiet"))),
         Kind("quieter", "Quieter", listOf(listOf("quieter"), listOf("volume", "down"), listOf("too", "loud"))),
         Kind("fewer_zooms", "Fewer zooms", listOf(listOf("less", "zoom"), listOf("fewer", "zoom"), listOf("too", "many", "zoom"))),
+        Kind("script", "Here's your script", listOf(listOf("script"), listOf("transcript"), listOf("cut", "word"), listOf("delete", "word"), listOf("remove", "word"))),
+        Kind("remove_ums", "Cutting the ums", listOf(listOf("ums"), listOf("umm"), listOf("filler"), listOf("remove", "um"), listOf("cut", "um"), listOf("uhs"))),
         Kind("no_zooms", "No zooms", listOf(listOf("no", "zoom"), listOf("remove", "zoom"))),
     )
 
