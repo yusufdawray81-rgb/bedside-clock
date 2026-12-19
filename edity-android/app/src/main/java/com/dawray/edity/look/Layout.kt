@@ -52,12 +52,27 @@ object Layout {
      * Maps a face box found in a source frame (fractions of that frame) into the
      * output frame, given that the source is scaled to fill and centre-cropped.
      */
-    fun toOutput(face: Box, srcW: Int, srcH: Int, outW: Int, outH: Int): Box {
+    fun toOutput(face: Box, srcW: Int, srcH: Int, outW: Int, outH: Int, centerX: Double = 0.5): Box {
         val scale = maxOf(outW.toDouble() / srcW, outH.toDouble() / srcH)
-        val dx = (outW - srcW * scale) / 2
+        // The crop is centred on [centerX] (a fraction of the source width), never past its edges.
+        val dx = (outW / 2.0 - centerX * srcW * scale).coerceIn(outW - srcW * scale, 0.0)
         val dy = (outH - srcH * scale) / 2
         fun x(f: Double) = ((f * srcW * scale + dx) / outW).coerceIn(0.0, 1.0)
         fun y(f: Double) = ((f * srcH * scale + dy) / outH).coerceIn(0.0, 1.0)
         return Box(x(face.left), y(face.top), x(face.right), y(face.bottom))
+    }
+
+    /**
+     * Where to centre the crop on wide footage so the face is in the middle of
+     * a vertical frame, kept so the crop never runs off the picture. Null when
+     * the footage isn't clearly wider than the output (nothing to gain).
+     */
+    fun cropCenter(faceCx: Double, srcW: Int, srcH: Int, outW: Int, outH: Int): Double? {
+        if (srcW <= 0 || srcH <= 0) return null
+        val srcAspect = srcW.toDouble() / srcH
+        val outAspect = outW.toDouble() / outH
+        if (srcAspect < outAspect * 1.2) return null
+        val visible = outAspect / srcAspect
+        return faceCx.coerceIn(visible / 2, 1 - visible / 2)
     }
 }

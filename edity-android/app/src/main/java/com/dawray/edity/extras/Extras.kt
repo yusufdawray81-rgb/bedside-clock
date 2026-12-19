@@ -36,7 +36,7 @@ class Extras(
         pictureStyle: com.dawray.edity.style.PictureStyle? = null,
     ): EditPlan {
         val (outW, outH) = if (plan.aspect == "16:9") 1920 to 1080 else 1080 to 1920
-        val outFaces = faces.values.filterNotNull().map { Layout.toOutput(it.box, it.frameW, it.frameH, outW, outH) }
+        val outFaces = faces.values.filterNotNull().map { Layout.toOutput(it.box, it.frameW, it.frameH, outW, outH, plan.reframe?.cx ?: 0.5) }
 
         // Music.
         val track = settings.prefs.musicFolderUri?.takeIf { music }?.let { folder ->

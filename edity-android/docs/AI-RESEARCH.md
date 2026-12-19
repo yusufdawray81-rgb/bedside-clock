@@ -13,6 +13,7 @@ What the leading AI editors offer in late 2026, what Edity already had, and what
 | **Edit video by editing the text** | Descript, Riverside, CapCut "edit by transcript" | **New: Script tool** |
 | **Find the best clips in a long video** (virality score) | Opus Clip, Vizard, Klap | **New: "Find the best clips"** |
 | **Start from the gallery's Share button** | CapCut, Edits (Meta) | **New: Share to Edity** |
+| **Auto-reframe wide video to vertical** | Opus Clip, CapCut, Premiere | **New: crop follows your face** |
 | AI voice clone, AI avatars, eye-contact fix | Descript, HeyGen, Captions | Not added: needs cloud models or would send your face/voice off the phone |
 | Text-to-video generation | Runway, Veo, Sora | Not added: it isn't editing your own footage |
 

@@ -18,6 +18,8 @@ import com.dawray.edity.style.StyleProfile
 import com.dawray.edity.style.StyleStore
 import com.dawray.edity.extras.Extras
 import com.dawray.edity.look.LookBuilder
+import com.dawray.edity.look.Layout
+import com.dawray.edity.plan.Reframe
 import com.dawray.edity.render.FaceFinder
 import com.dawray.edity.plan.CleanCut
 import com.dawray.edity.plan.Source
@@ -221,8 +223,21 @@ class EditJob(app: Application) : AndroidViewModel(app) {
             null
         }
         val style = profile?.preset() ?: presetById(styleId)
-        var looked = LookBuilder.apply(cut, style, prep.audio, faces, aiHook)
-        if (profile != null) looked = StyleApply.apply(looked, profile, faces[sources.first().id]?.let { it.eyeX to it.eyeY })
+        // Wide footage in a vertical video: keep the speaker in the middle of the crop.
+        val face = faces[sources.first().id]
+        val reframe = if (sources.size == 1 && style.aspect == "9:16" && face != null) {
+            Layout.cropCenter(face.box.centerX, face.frameW, face.frameH, 1080, 1920)
+                ?.let { Reframe(it, face.frameW.toDouble() / face.frameH) }
+        } else {
+            null
+        }
+        val (outW, outH) = if (style.aspect == "16:9") 1920 to 1080 else 1080 to 1920
+        val eyes = face?.let {
+            val b = Layout.toOutput(com.dawray.edity.look.Box(it.eyeX, it.eyeY, it.eyeX, it.eyeY), it.frameW, it.frameH, outW, outH, reframe?.cx ?: 0.5)
+            b.left to b.top
+        }
+        var looked = LookBuilder.apply(cut.copy(reframe = reframe), style, prep.audio, faces, aiHook)
+        if (profile != null) looked = StyleApply.apply(looked, profile, if (reframe != null) eyes else face?.let { it.eyeX to it.eyeY })
 
         val projects = Projects(ctx)
         val id = projects.newId()

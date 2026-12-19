@@ -27,6 +27,7 @@ import com.dawray.edity.data.ExportFps
 import com.dawray.edity.plan.EditPlan
 import com.dawray.edity.render.CleanupAudioProcessor
 import com.dawray.edity.render.GradeEffect
+import com.dawray.edity.render.ReframeEffect
 import com.dawray.edity.render.VolumeAudioProcessor
 import com.dawray.edity.render.ZoomEffect
 import com.dawray.edity.render.captionEffect
@@ -77,6 +78,7 @@ class Exporter(private val context: Context) {
             val videoEffects = buildList<Effect> {
                 // Never invents frames: 60 fps sources stay 60, and the 30 fps option drops to 30.
                 if (fps == ExportFps.Fps30) add(FrameDropEffect.createDefaultFrameDropEffect(30f))
+                plan.reframe?.takeIf { plan.aspect != "16:9" }?.let { add(ReframeEffect(it.cx, w.toDouble() / h)) }
                 add(Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
                 if (!plan.grade.isNeutral) add(GradeEffect(plan.grade))
                 if (plan.zooms.isNotEmpty()) add(ZoomEffect(plan))

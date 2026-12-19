@@ -47,6 +47,8 @@ object TimelineOps {
             s.copy(id = id)
         }
         return plan.copy(
+            // Auto-reframe is set up for one wide clip; new clips may be shaped differently.
+            reframe = null,
             sources = plan.sources + added,
             segments = plan.segments + added.map { Segment(it.id, 0.0, it.duration) },
         )

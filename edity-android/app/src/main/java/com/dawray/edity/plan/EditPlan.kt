@@ -44,6 +44,8 @@ data class EditPlan(
     val layers: List<Layer> = emptyList(),
     /** Colour: adjust sliders and a filter, applied to the whole video. */
     val grade: Grade = Grade(),
+    /** Wide footage in a vertical video: where the crop sits so the speaker stays in frame. Null = centred. */
+    val reframe: Reframe? = null,
 ) {
     /** Length of the finished video. */
     val duration: Double get() = segments.sumOf { it.out - it.`in` }
@@ -55,6 +57,14 @@ data class EditPlan(
         fun fromJson(text: String): EditPlan = json.decodeFromString(serializer(), text)
     }
 }
+
+/**
+ * Auto-reframe for wide (landscape) footage in a 9:16 video: [cx] is the
+ * centre of the crop as a fraction of the source width (already kept inside
+ * the frame), [srcAspect] the source's width / height.
+ */
+@Serializable
+data class Reframe(val cx: Double, val srcAspect: Double)
 
 @Serializable
 data class Source(val id: String, val uri: String, val duration: Double)

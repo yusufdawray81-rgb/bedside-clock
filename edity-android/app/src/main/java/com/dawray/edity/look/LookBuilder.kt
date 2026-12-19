@@ -45,9 +45,10 @@ object LookBuilder {
         val withEmphasis = plan.copy(aspect = style.aspect, words = emphasised)
 
         // Faces in output-frame terms.
-        val outFaces = faces.mapValues { (_, f) -> f?.let { Layout.toOutput(it.box, it.frameW, it.frameH, outW, outH) } }
+        val cx = plan.reframe?.cx ?: 0.5
+        val outFaces = faces.mapValues { (_, f) -> f?.let { Layout.toOutput(it.box, it.frameW, it.frameH, outW, outH, cx) } }
         val eyes = faces.mapValues { (_, f) ->
-            f?.let { Layout.toOutput(Box(it.eyeX, it.eyeY, it.eyeX, it.eyeY), it.frameW, it.frameH, outW, outH) }
+            f?.let { Layout.toOutput(Box(it.eyeX, it.eyeY, it.eyeX, it.eyeY), it.frameW, it.frameH, outW, outH, cx) }
                 ?.let { it.left to it.top }
         }
         val placement = Layout.place(outFaces.values.filterNotNull())

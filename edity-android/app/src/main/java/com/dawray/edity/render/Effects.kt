@@ -41,6 +41,29 @@ class ZoomEffect(private val plan: EditPlan) : MatrixTransformation {
     }
 }
 
+/**
+ * Auto-reframe: slides wide footage sideways before it's cropped to 9:16, so
+ * the crop is centred on [cx] (fraction of the source width) instead of the
+ * middle. Frames that aren't wide (a phone clip added later) are left alone.
+ */
+@OptIn(UnstableApi::class)
+class ReframeEffect(private val cx: Double, private val outAspect: Double) : MatrixTransformation {
+    private var shift = 0f
+
+    override fun configure(inputWidth: Int, inputHeight: Int): androidx.media3.common.util.Size {
+        val srcAspect = inputWidth.toDouble() / inputHeight.coerceAtLeast(1)
+        shift = if (srcAspect < outAspect * 1.2) 0f else {
+            val visible = outAspect / srcAspect
+            val c = cx.coerceIn(visible / 2, 1 - visible / 2)
+            // Fractions to OpenGL's -1..1: move the chosen centre to the middle.
+            ((0.5 - c) * 2).toFloat()
+        }
+        return androidx.media3.common.util.Size(inputWidth, inputHeight)
+    }
+
+    override fun getMatrix(presentationTimeUs: Long): Matrix = Matrix().apply { setTranslate(shift, 0f) }
+}
+
 /** Captions and hook, drawn with the same painter as the preview. Redraws only when something changes. */
 @OptIn(UnstableApi::class)
 class CaptionOverlay(context: Context, plan: EditPlan, dir: File?, private val width: Int, private val height: Int) : BitmapOverlay() {

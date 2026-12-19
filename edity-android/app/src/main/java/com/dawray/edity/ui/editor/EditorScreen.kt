@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -812,17 +814,10 @@ private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, o
                 .background(EdityColors.Surface)
                 .clipToBounds(),
         ) {
-            AndroidView(
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        this.player = player
-                        useController = false
-                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                    }
-                },
-                update = { it.player = player },
-                modifier = Modifier
+            // Auto-reframe: the wide picture at full width, slid so the speaker sits in the middle.
+            val reframe = plan.reframe?.takeIf { plan.aspect != "16:9" }
+            Box(
+                Modifier
                     .fillMaxSize()
                     .graphicsLayer {
                         val (scale, cx, cy) = Zooms.at(plan.zooms, state.time)
@@ -830,7 +825,25 @@ private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, o
                         scaleY = scale.toFloat()
                         transformOrigin = TransformOrigin(cx.toFloat(), cy.toFloat())
                     },
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            this.player = player
+                            useController = false
+                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                            setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        }
+                    },
+                    update = { it.player = player },
+                    modifier = if (reframe == null) Modifier.fillMaxSize() else Modifier
+                        .fillMaxHeight()
+                        .wrapContentWidth(unbounded = true)
+                        .aspectRatio(reframe.srcAspect.toFloat(), matchHeightConstraintsFirst = true)
+                        .graphicsLayer { translationX = ((0.5 - reframe.cx) * size.width).toFloat() },
+                )
+            }
             Canvas(
                 Modifier
                     .fillMaxSize()
