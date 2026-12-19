@@ -23,6 +23,7 @@ import kotlinx.coroutines.withContext
 sealed interface Selection {
     data class Clip(val index: Int) : Selection
     data class Sound(val id: String) : Selection
+    data class Layer(val id: String) : Selection
 }
 
 /**
@@ -94,6 +95,7 @@ class EditorState(
         when (val s = selection) {
             is Selection.Clip -> if (s.index !in next.segments.indices) selection = null
             is Selection.Sound -> if (next.audioClips.none { it.id == s.id }) selection = null
+            is Selection.Layer -> if (next.layers.none { it.id == s.id }) selection = null
             null -> {}
         }
         time = time.coerceIn(0.0, next.duration)
@@ -139,4 +141,40 @@ class EditorState(
     }
 
     fun newSoundId(): String = "a${System.currentTimeMillis()}"
+
+    fun newLayerId(): String = "l${System.currentTimeMillis()}"
+
+    /** What Edi is saying right now (a short reaction), or null. */
+    var ediLine by mutableStateOf<String?>(null)
+        private set
+    private var ediJob: Job? = null
+
+    /** Edi reacts for a few seconds. */
+    fun edi(line: String, seconds: Long = 3) {
+        ediLine = line
+        ediJob?.cancel()
+        ediJob = scope.launch {
+            delay(seconds * 1000)
+            ediLine = null
+        }
+    }
+
+    /** A slow job (captions, pauses…) in progress: what it's doing and how far. */
+    var busy by mutableStateOf<Pair<String, Float>?>(null)
+
+    /** Runs [work] off the main thread with a progress card, then commits its result. */
+    fun runJob(title: String, onError: (String) -> Unit, work: ((Float, String) -> Unit) -> EditPlan, then: (EditPlan) -> Unit = {}) {
+        if (busy != null) return
+        busy = title to 0f
+        scope.launch {
+            val result = withContext(Dispatchers.Default) {
+                runCatching { work { p, line -> busy = line to p } }
+            }
+            busy = null
+            result.onSuccess { next ->
+                commit(next)
+                then(next)
+            }.onFailure { onError(it.message ?: "Something went wrong.") }
+        }
+    }
 }

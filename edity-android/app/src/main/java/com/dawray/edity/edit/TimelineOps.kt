@@ -2,6 +2,7 @@ package com.dawray.edity.edit
 
 import com.dawray.edity.plan.AudioClip
 import com.dawray.edity.plan.EditPlan
+import com.dawray.edity.plan.Layer
 import com.dawray.edity.plan.Segment
 import com.dawray.edity.plan.Source
 
@@ -65,13 +66,40 @@ object TimelineOps {
     /** Removes clip [i]. The last clip on the timeline can't be removed. */
     fun delete(plan: EditPlan, i: Int): EditPlan {
         if (plan.segments.size <= 1 || i !in plan.segments.indices) return plan
-        return plan.copy(segments = plan.segments.filterIndexed { k, _ -> k != i })
+        val start = starts(plan)[i]
+        val len = plan.segments[i].out - plan.segments[i].`in`
+        return ripple(plan.copy(segments = plan.segments.filterIndexed { k, _ -> k != i }), start + len, -len)
     }
 
     /** Puts a copy of clip [i] right after it. */
     fun duplicate(plan: EditPlan, i: Int): EditPlan {
         val seg = plan.segments.getOrNull(i) ?: return plan
-        return plan.copy(segments = plan.segments.take(i + 1) + seg + plan.segments.drop(i + 1))
+        val end = starts(plan)[i] + (seg.out - seg.`in`)
+        return ripple(plan.copy(segments = plan.segments.take(i + 1) + seg + plan.segments.drop(i + 1)), end, seg.out - seg.`in`)
+    }
+
+    /**
+     * Keeps things placed on the finished video's timeline (text, stickers,
+     * photos, zooms, the title) with the footage they belong to: everything
+     * from [at] on moves by [delta]. Things that started in a removed part move
+     * to where it was. Sounds on the audio track stay put, like music does.
+     */
+    fun ripple(plan: EditPlan, at: Double, delta: Double): EditPlan {
+        if (delta == 0.0) return plan
+        val gone = if (delta < 0) at + delta else at
+        fun shift(t: Double): Double = when {
+            t >= at - 1e-9 -> t + delta
+            delta < 0 && t > gone -> gone
+            else -> t
+        }
+        return plan.copy(
+            layers = plan.layers.map { l ->
+                val s = shift(l.start)
+                l.copy(start = s, end = maxOf(s + MIN_LENGTH, shift(l.end)))
+            },
+            overlays = plan.overlays.map { o -> o.copy(t = shift(o.t)) },
+            zooms = plan.zooms.map { z -> z.copy(t = shift(z.t)) },
+        )
     }
 
     /** Moves clip [from] to slot [to]. */
@@ -97,7 +125,8 @@ object TimelineOps {
         }
         val list = plan.segments.toMutableList()
         list[i] = seg.copy(`in` = a, out = b)
-        return plan.copy(segments = list)
+        val oldEnd = starts(plan)[i] + (seg.out - seg.`in`)
+        return ripple(plan.copy(segments = list), oldEnd, (b - a) - (seg.out - seg.`in`))
     }
 
     // ---- Audio track ----
@@ -143,13 +172,48 @@ object TimelineOps {
     }
 
     /** Rows for drawing the audio track: sounds that overlap go on separate rows. */
-    fun audioLanes(clips: List<AudioClip>): List<List<AudioClip>> {
-        val lanes = mutableListOf<MutableList<AudioClip>>()
-        for (c in clips.sortedBy { it.start }) {
-            val lane = lanes.firstOrNull { it.last().end <= c.start + 1e-6 }
+    fun audioLanes(clips: List<AudioClip>): List<List<AudioClip>> = lanes(clips, { it.start }, { it.end })
+
+    /** Rows for drawing the layers track. */
+    fun layerLanes(layers: List<Layer>): List<List<Layer>> = lanes(layers, { it.start }, { it.end })
+
+    fun <T> lanes(items: List<T>, start: (T) -> Double, end: (T) -> Double): List<List<T>> {
+        val lanes = mutableListOf<MutableList<T>>()
+        for (c in items.sortedBy(start)) {
+            val lane = lanes.firstOrNull { end(it.last()) <= start(c) + 1e-6 }
             if (lane != null) lane += c else lanes += mutableListOf(c)
         }
         return lanes
+    }
+
+    // ---- Layers: text, stickers, photos, doodles ----
+
+    fun addLayer(plan: EditPlan, layer: Layer): EditPlan = plan.copy(layers = plan.layers + layer)
+
+    fun updateLayer(plan: EditPlan, id: String, change: (Layer) -> Layer): EditPlan =
+        plan.copy(layers = plan.layers.map { if (it.id == id) change(it) else it })
+
+    fun deleteLayer(plan: EditPlan, id: String): EditPlan = plan.copy(layers = plan.layers.filterNot { it.id == id })
+
+    fun duplicateLayer(plan: EditPlan, id: String, newId: String): EditPlan {
+        val l = plan.layers.firstOrNull { it.id == id } ?: return plan
+        return plan.copy(layers = plan.layers + l.copy(id = newId, x = (l.x + 0.04).coerceAtMost(0.95), y = (l.y + 0.04).coerceAtMost(0.95)))
+    }
+
+    /** Slides a layer along the timeline, keeping its length. */
+    fun moveLayer(plan: EditPlan, id: String, start: Double): EditPlan = updateLayer(plan, id) { l ->
+        val s = start.coerceAtLeast(0.0)
+        l.copy(start = s, end = s + l.length)
+    }
+
+    /** Sets when a layer shows, at least [MIN_LENGTH] long and never before 0. */
+    fun timeLayer(plan: EditPlan, id: String, start: Double, end: Double): EditPlan = updateLayer(plan, id) { l ->
+        var a = start.coerceAtLeast(0.0)
+        var b = end
+        if (b - a < MIN_LENGTH) {
+            if (a != l.start) a = b - MIN_LENGTH else b = a + MIN_LENGTH
+        }
+        l.copy(start = a.coerceAtLeast(0.0), end = b)
     }
 }
 

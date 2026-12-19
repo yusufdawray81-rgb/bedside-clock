@@ -130,3 +130,17 @@ class VolumeAudioProcessor(private val gain: Double) : BaseAudioProcessor() {
         out.flip()
     }
 }
+
+/** The Adjust sliders and filter as one colour matrix (same in preview and export). */
+@OptIn(UnstableApi::class)
+class GradeEffect(grade: com.dawray.edity.plan.Grade) : androidx.media3.effect.RgbMatrix {
+    private val matrix = com.dawray.edity.look.ColorGrade.columnMajor(grade)
+    override fun getMatrix(presentationTimeUs: Long, useHdr: Boolean): FloatArray = matrix
+}
+
+/** Colour for the preview player: the matrix can change while playing, without rebuilding the player. */
+@OptIn(UnstableApi::class)
+class LiveGradeEffect : androidx.media3.effect.RgbMatrix {
+    @Volatile var matrix: FloatArray = com.dawray.edity.look.ColorGrade.columnMajor(com.dawray.edity.plan.Grade())
+    override fun getMatrix(presentationTimeUs: Long, useHdr: Boolean): FloatArray = matrix
+}

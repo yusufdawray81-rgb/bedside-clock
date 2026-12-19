@@ -3,6 +3,8 @@
 
     <!-- Only used to download the free on-device models once, and Unsplash photos if you add a key. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Voice tool: recording a voice-over. Asked for the first time you record. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Saving exports to the gallery on Android 9 and older. -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"

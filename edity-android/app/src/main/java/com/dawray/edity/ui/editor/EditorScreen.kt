@@ -82,6 +82,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateRotation
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -107,6 +119,13 @@ import com.dawray.edity.plan.AudioClip
 import com.dawray.edity.plan.EditPlan
 import com.dawray.edity.plan.Source
 import com.dawray.edity.render.OverlayPainter
+import com.dawray.edity.render.LayerPainter
+import com.dawray.edity.render.LiveGradeEffect
+import com.dawray.edity.look.ColorGrade
+import com.dawray.edity.plan.Captions
+import com.dawray.edity.plan.Layer
+import com.dawray.edity.edit.EditTools
+import androidx.media3.common.Effect
 import com.dawray.edity.ui.theme.EdityColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -168,6 +187,12 @@ fun EditorScreen(projectId: String, onClose: () -> Unit) {
         val pos = TimelineOps.positionAt(committed, state.time)
         player.setMediaItems(committed.segments.indices.map { segmentItem(committed, it) }, pos.index, (pos.offset * 1000).toLong())
         player.prepare()
+    }
+    val liveGrade = remember(projectId) { LiveGradeEffect().also { player.setVideoEffects(listOf<Effect>(it)) } }
+    LaunchedEffect(state.plan.grade) {
+        liveGrade.matrix = ColorGrade.columnMajor(state.plan.grade)
+        // Paused: show the new colour on the current frame.
+        if (!player.isPlaying) player.seekTo(player.currentMediaItemIndex, player.currentPosition)
     }
     LaunchedEffect(committed.videoVolume) { player.volume = committed.videoVolume.toFloat().coerceIn(0f, 1f) }
     LaunchedEffect(state.bed) {
@@ -269,9 +294,64 @@ fun EditorScreen(projectId: String, onClose: () -> Unit) {
     }
 
     var fullscreen by remember { mutableStateOf(false) }
+    var cutoutNext by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var volumeFor by remember { mutableStateOf<VolumeTarget?>(null) }
     var exporting by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf<Sheet?>(null) }
+    var voiceStart by remember { mutableStateOf(0.0) }
+    val tools = remember { EditTools(context) }
+
+    /** New layers start at the playhead and show for 3 seconds (or to the end). */
+    fun addLayer(layer: Layer) {
+        val start = state.time.coerceAtMost((state.committed.duration - 0.5).coerceAtLeast(0.0))
+        val end = minOf(start + 3.0, state.committed.duration).coerceAtLeast(start + TimelineOps.MIN_LENGTH)
+        val placed = layer.copy(start = start, end = end)
+        state.commit(TimelineOps.addLayer(state.committed, placed))
+        state.selection = Selection.Layer(placed.id)
+        state.edi("Drag it on the video to move it. Pinch to resize.", 4)
+    }
+
+    suspend fun addSoundFile(f: java.io.File, name: String, at: Double = state.time) {
+        val d = withContext(Dispatchers.IO) { Projects.durationOf(context, Uri.fromFile(f)) }
+        if (d <= 0) { say("That sound didn't save."); return }
+        val clip = AudioClip(id = state.newSoundId(), uri = Uri.fromFile(f).toString(), name = name, start = at, `in` = 0.0, out = d, fileDuration = d)
+        state.commit(TimelineOps.addAudio(state.committed, clip))
+        state.selection = Selection.Sound(clip.id)
+    }
+
+    fun openCaptions() {
+        if (state.committed.captions != null && state.committed.words.isNotEmpty()) { sheet = Sheet.Captions; return }
+        player.pause()
+        state.runJob("Listening to every word…", ::say, { progress -> tools.captions(state.committed, progress) }) {
+            state.edi("Captions are in. Tap Captions to restyle or fix a word.", 4)
+            sheet = Sheet.Captions
+        }
+    }
+
+    fun cutoutLayer(layer: Layer) {
+        state.runJob("Cutting you out…", ::say, { _ ->
+            val file = tools.cutout(state.dir, layer.file) ?: throw IllegalStateException("I couldn't find a person in that photo. Cutout works on people.")
+            TimelineOps.updateLayer(state.committed, layer.id) { it.copy(file = file) }
+        }) { state.edi("Background gone.") }
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val imported = withContext(Dispatchers.IO) { runCatching { tools.importPhoto(state.dir, uri) }.getOrNull() }
+            if (imported == null) { say("I couldn't open that photo."); return@launch }
+            val (file, aspect) = imported
+            val layer = Layer(id = state.newLayerId(), kind = Layer.PHOTO, start = 0.0, end = 0.0, x = 0.5, y = 0.45, scale = 0.6, file = file, aspect = aspect)
+            addLayer(layer)
+            if (cutoutNext) cutoutLayer(layer.copy(start = state.time))
+        }
+    }
+    fun pickPhoto(cutout: Boolean) {
+        cutoutNext = cutout
+        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+
     BackHandler(enabled = fullscreen) { fullscreen = false }
     BackHandler(enabled = !fullscreen && state.selection != null) { state.selection = null }
 
@@ -318,6 +398,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit) {
                     onUndo = { player.pause(); state.undo() },
                     onRedo = { player.pause(); state.redo() },
                 )
+                Box {
                 TimelineView(
                     state = state,
                     cache = cache,
@@ -334,13 +415,22 @@ fun EditorScreen(projectId: String, onClose: () -> Unit) {
                     },
                     modifier = Modifier.height(timelineHeight(plan)),
                 )
+                BuddyBadge(
+                    line = state.ediLine,
+                    onClick = { player.pause(); sheet = Sheet.Buddy },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 8.dp),
+                )
+                }
                 Spacer(Modifier.height(8.dp))
                 when (val sel = state.selection) {
                     is Selection.Clip -> ToolRow(
                         listOf(
                             Tool("Split", Icons.Rounded.ContentCut) {
                                 val next = TimelineOps.split(state.committed, state.time)
-                                if (next == state.committed) say("Move the playhead inside the clip, away from its ends, to split.") else state.commit(next)
+                                if (next == state.committed) say("Move the playhead inside the clip, away from its ends, to split.") else {
+                                    state.commit(next)
+                                    state.edi(listOf("Clean cut.", "Snip!", "Nice split.").random())
+                                }
                             },
                             Tool("Volume", Icons.AutoMirrored.Rounded.VolumeUp) { volumeFor = VolumeTarget.Clips },
                             Tool("Copy", Icons.Rounded.ContentCopy) { state.commit(TimelineOps.duplicate(state.committed, sel.index)) },
@@ -356,6 +446,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit) {
                                 if (state.committed.segments.size <= 1) say("A video needs at least one clip.") else {
                                     state.commit(TimelineOps.delete(state.committed, sel.index))
                                     state.selection = null
+                                    state.edi(listOf("Gone. Tighter already.", "Bye, boring bit.").random())
                                 }
                             },
                             Tool("Done", Icons.Rounded.Check) { state.selection = null },
@@ -375,26 +466,129 @@ fun EditorScreen(projectId: String, onClose: () -> Unit) {
                             Tool("Done", Icons.Rounded.Check) { state.selection = null },
                         ),
                     )
+                    is Selection.Layer -> {
+                        val layer = state.committed.layers.firstOrNull { it.id == sel.id }
+                        ToolRow(
+                            listOfNotNull(
+                                layer?.takeIf { it.kind == Layer.TEXT }?.let { l -> Tool("Edit", Icons.Rounded.TextFields) { sheet = Sheet.Text(l) } },
+                                layer?.takeIf { it.kind == Layer.PHOTO }?.let { l -> Tool("Cutout", Icons.Rounded.AutoFixHigh) { cutoutLayer(l) } },
+                                Tool("Copy", Icons.Rounded.ContentCopy) { state.commit(TimelineOps.duplicateLayer(state.committed, sel.id, state.newLayerId())) },
+                                Tool("Delete", Icons.Rounded.Delete, danger = true) {
+                                    state.commit(TimelineOps.deleteLayer(state.committed, sel.id))
+                                    state.selection = null
+                                },
+                                Tool("Done", Icons.Rounded.Check) { state.selection = null },
+                            ),
+                        )
+                    }
                     null -> ToolRow(
                         listOf(
                             Tool("Audio", Icons.Rounded.MusicNote) { addAudio.launch(arrayOf("audio/*")) },
-                            Tool("Text", Icons.Rounded.TextFields) { say(soon("Text")) },
-                            Tool("Voice", Icons.Rounded.Mic) { say(soon("Voice recording")) },
-                            Tool("Captions", Icons.Rounded.ClosedCaption) { say(soon("Captions")) },
-                            Tool("Sound FX", Icons.Rounded.GraphicEq) { say(soon("Sound effects")) },
-                            Tool("Adjust", Icons.Rounded.Tune) { say(soon("Adjust")) },
-                            Tool("Filters", Icons.Rounded.Filter) { say(soon("Filters")) },
-                            Tool("Overlay", Icons.Rounded.Layers) { say(soon("Overlay")) },
-                            Tool("Sticker", Icons.Rounded.EmojiEmotions) { say(soon("Stickers")) },
-                            Tool("Cutout", Icons.Rounded.AutoFixHigh) { say(soon("Cutout")) },
-                            Tool("Doodles", Icons.Rounded.Draw) { say(soon("Doodles")) },
+                            Tool("Text", Icons.Rounded.TextFields) { sheet = Sheet.Text(null) },
+                            Tool("Voice", Icons.Rounded.Mic) { sheet = Sheet.Voice },
+                            Tool("Captions", Icons.Rounded.ClosedCaption) { openCaptions() },
+                            Tool("Sound FX", Icons.Rounded.GraphicEq) { sheet = Sheet.Sfx },
+                            Tool("Adjust", Icons.Rounded.Tune) { sheet = Sheet.Adjust },
+                            Tool("Filters", Icons.Rounded.Filter) { sheet = Sheet.Filters },
+                            Tool("Overlay", Icons.Rounded.Layers) { pickPhoto(false) },
+                            Tool("Sticker", Icons.Rounded.EmojiEmotions) { sheet = Sheet.Stickers },
+                            Tool("Cutout", Icons.Rounded.AutoFixHigh) { pickPhoto(true) },
+                            Tool("Doodles", Icons.Rounded.Draw) { player.pause(); sheet = Sheet.Doodle },
                         ),
                     )
                 }
                 Spacer(Modifier.height(8.dp))
             }
         }
+        state.busy?.let { (line, p) ->
+            Box(Modifier.fillMaxSize().background(EdityColors.Navy.copy(alpha = 0.6f)).clickable(enabled = true) {}, contentAlignment = Alignment.Center) {
+                BusyCard(line, p)
+            }
+        }
+        if (sheet == Sheet.Doodle) {
+            DoodlePad(onCancel = { sheet = null }) { bmp ->
+                sheet = null
+                if (bmp != null) scope.launch {
+                    val name = withContext(Dispatchers.IO) { tools.saveDoodle(state.dir, bmp) }
+                    addLayer(Layer(id = state.newLayerId(), kind = Layer.DOODLE, start = 0.0, end = 0.0, x = 0.5, y = 0.5, scale = 1.0, file = name, aspect = 9.0 / 16.0))
+                }
+            }
+        }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))
+    }
+
+    when (val sh = sheet) {
+        is Sheet.Text -> TextSheet(
+            initial = sh.layer ?: Layer(id = "", kind = Layer.TEXT, start = 0.0, end = 0.0, y = 0.3, scale = 0.075, bg = "box"),
+            onCancel = { sheet = null },
+        ) { edited ->
+            sheet = null
+            if (sh.layer == null) addLayer(edited.copy(id = state.newLayerId())) else {
+                state.commit(TimelineOps.updateLayer(state.committed, edited.id) { edited })
+            }
+        }
+        Sheet.Stickers -> StickerSheet(onDismiss = { sheet = null }) { emoji ->
+            sheet = null
+            addLayer(Layer(id = state.newLayerId(), kind = Layer.STICKER, start = 0.0, end = 0.0, text = emoji, scale = 0.2, y = 0.45, bg = "none"))
+        }
+        Sheet.Sfx -> SfxSheet(
+            onDismiss = { sheet = null },
+            onPreview = { id -> scope.launch { playOnce(context, withContext(Dispatchers.IO) { tools.soundEffect(state.dir, id) }) } },
+        ) { id, name ->
+            sheet = null
+            scope.launch {
+                val f = withContext(Dispatchers.IO) { tools.soundEffect(state.dir, id) }
+                addSoundFile(f, name)
+            }
+        }
+        Sheet.Voice -> VoiceSheet(
+            dir = state.dir,
+            onStart = {
+                player.volume = 0f
+                if (state.time >= state.committed.duration - 0.1) { state.time = 0.0; player.seekTo(0, 0) }
+                voiceStart = state.time
+                player.play()
+            },
+            onStop = {
+                player.pause()
+                player.volume = state.committed.videoVolume.toFloat().coerceIn(0f, 1f)
+            },
+            onDone = { f -> scope.launch { addSoundFile(f, "Voice", at = voiceStart) } },
+            onDismiss = { sheet = null },
+        )
+        Sheet.Adjust -> AdjustSheet(
+            initial = state.committed.grade,
+            onChange = { g -> state.preview(state.committed.copy(grade = g)) },
+        ) { g -> sheet = null; state.commit(state.committed.copy(grade = g)) }
+        Sheet.Filters -> FilterSheet(
+            initial = state.committed.grade,
+            onChange = { g -> state.preview(state.committed.copy(grade = g)) },
+        ) { g -> sheet = null; state.commit(state.committed.copy(grade = g)) }
+        Sheet.Captions -> CaptionsSheet(
+            plan = state.committed,
+            onStyle = { id -> state.commit(state.committed.copy(captions = (state.committed.captions ?: Captions()).copy(preset = id))) },
+            onPosition = { y -> state.commit(state.committed.copy(captions = (state.committed.captions ?: Captions()).copy(y = y))) },
+            onEditWord = { i, text -> state.commit(tools.editWord(state.committed, i, text)) },
+            onRemove = { sheet = null; state.commit(state.committed.copy(captions = null)) },
+            onDismiss = { sheet = null },
+        )
+        Sheet.Buddy -> BuddySheet(
+            plan = state.committed,
+            onRemovePauses = {
+                state.runJob("Finding the pauses…", ::say, { _ -> tools.removePauses(state.committed) }) { next ->
+                    state.edi("Pauses gone. Much snappier.")
+                }
+            },
+            onCleanSound = {
+                state.runJob("Listening to your sound…", ::say, { _ -> tools.cleanSound(state.committed) }) {
+                    state.edi("Voice cleaned and levelled.")
+                }
+            },
+            onCaptions = { openCaptions() },
+            onTitle = { sheet = Sheet.Text(null) },
+            onDismiss = { if (sheet == Sheet.Buddy) sheet = null },
+        )
+        else -> {}
     }
 
     if (renaming) {
@@ -429,10 +623,21 @@ private sealed interface VolumeTarget {
     data class Sound(val id: String) : VolumeTarget
 }
 
-private fun soon(what: String) = "$what arrives in the next update."
+/** The tool panel that's open. */
+private sealed interface Sheet {
+    data class Text(val layer: Layer?) : Sheet
+    data object Stickers : Sheet
+    data object Sfx : Sheet
+    data object Voice : Sheet
+    data object Adjust : Sheet
+    data object Filters : Sheet
+    data object Captions : Sheet
+    data object Buddy : Sheet
+    data object Doodle : Sheet
+}
 
 private fun timelineHeight(plan: EditPlan) =
-    20.dp + 36.dp * TimelineOps.audioLanes(plan.audioClips).size + 40.dp + 64.dp + 12.dp
+    20.dp + 36.dp * (TimelineOps.audioLanes(plan.audioClips).size + TimelineOps.layerLanes(plan.layers).size) + 40.dp + 64.dp + 12.dp
 
 private fun displayName(context: Context, uri: Uri): String = runCatching {
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
@@ -440,13 +645,19 @@ private fun displayName(context: Context, uri: Uri): String = runCatching {
     }
 }.getOrNull()?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: "Sound"
 
-/** The finished frame: video cropped to 9:16, zooms, and captions/titles/photos from an AI edit. */
+/**
+ * The finished frame: video cropped to 9:16, zooms, captions and layers.
+ * Tap a layer to select it; drag to move it, pinch to resize and twist to turn it.
+ */
 @OptIn(UnstableApi::class)
 @Composable
 private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, onTap: () -> Unit) {
     val context = LocalContext.current
-    val plan = state.committed
-    val painter = remember(plan) { OverlayPainter(context, plan, state.dir) }
+    val plan = state.plan
+    val layerPainter = remember(state.dir) { LayerPainter(context, state.dir) }
+    val painter = remember(plan) { OverlayPainter(context, plan, state.dir, layerPainter) }
+    val currentPainter by rememberUpdatedState(painter)
+    val currentTap by rememberUpdatedState(onTap)
     Box(modifier.padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
         val ratio = if (plan.aspect == "16:9") 16f / 9f else 9f / 16f
         Box(
@@ -475,8 +686,71 @@ private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, o
                         transformOrigin = TransformOrigin(cx.toFloat(), cy.toFloat())
                     },
             )
-            Canvas(Modifier.fillMaxSize().clickable(onClick = onTap)) {
+            Canvas(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            val w = size.width
+                            val h = size.height
+                            val hit = currentPainter.layerAt(state.time, down.position.x, down.position.y, w, h)
+                            if (hit != null) {
+                                player.pause()
+                                state.selection = Selection.Layer(hit.id)
+                            }
+                            val start = state.committed
+                            var moved = false
+                            var dx = 0f
+                            var dy = 0f
+                            var zoom = 1f
+                            var turn = 0f
+                            do {
+                                val event = awaitPointerEvent()
+                                if (hit != null) {
+                                    val pan = event.calculatePan()
+                                    dx += pan.x
+                                    dy += pan.y
+                                    zoom *= event.calculateZoom()
+                                    turn += event.calculateRotation()
+                                    if (abs(dx) + abs(dy) > 6 || zoom != 1f || turn != 0f) moved = true
+                                    if (moved) {
+                                        event.changes.forEach { it.consume() }
+                                        state.preview(
+                                            TimelineOps.updateLayer(start, hit.id) { l ->
+                                                l.copy(
+                                                    x = (l.x + dx / w).coerceIn(0.0, 1.0),
+                                                    y = (l.y + dy / h).coerceIn(0.0, 1.0),
+                                                    scale = (l.scale * zoom).coerceIn(0.02, 3.0),
+                                                    rotation = l.rotation + turn,
+                                                )
+                                            },
+                                        )
+                                    }
+                                }
+                            } while (event.changes.any { it.pressed })
+                            if (hit == null) {
+                                if (state.selection is Selection.Layer) state.selection = null else currentTap()
+                            } else if (moved) {
+                                state.commit(state.plan)
+                            }
+                        }
+                    },
+            ) {
                 drawIntoCanvas { painter.draw(it.nativeCanvas, state.time, size.width.toInt(), size.height.toInt()) }
+                // Outline the selected layer.
+                val sel = (state.selection as? Selection.Layer)?.let { s -> plan.layers.firstOrNull { it.id == s.id } }
+                if (sel != null && state.time >= sel.start && state.time < sel.end) {
+                    val r = painter.layerBounds(sel, size.width.toInt(), size.height.toInt())
+                    rotate(sel.rotation.toFloat(), Offset(r.centerX(), r.centerY())) {
+                        drawRect(
+                            EdityColors.Golden,
+                            topLeft = Offset(r.left, r.top),
+                            size = Size(r.width(), r.height()),
+                            style = Stroke(width = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))),
+                        )
+                    }
+                }
             }
         }
     }

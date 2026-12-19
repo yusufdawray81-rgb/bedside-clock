@@ -117,4 +117,34 @@ class TimelineOpsTest {
         val p = TimelineOps.addAudio(base.copy(name = "Test", videoVolume = 0.5), clip("a", 1.0, 2.0))
         assertEquals(p, EditPlan.fromJson(p.toJson()))
     }
+
+    private fun withLayer(): EditPlan = TimelineOps.addLayer(base, com.dawray.edity.plan.Layer("t", "text", start = 12.0, end = 14.0, text = "Hi"))
+
+    @Test fun deletingAClipPullsLaterLayersBack() {
+        val p = TimelineOps.delete(withLayer(), 0)
+        assertEquals(2.0, p.layers.single().start, 1e-9)
+        assertEquals(4.0, p.layers.single().end, 1e-9)
+    }
+
+    @Test fun trimmingAClipMovesLaterLayers() {
+        val p = TimelineOps.trim(withLayer(), 0, 3.0, 10.0)
+        assertEquals(9.0, p.layers.single().start, 1e-9)
+    }
+
+    @Test fun layersBeforeTheChangeStay() {
+        val p = TimelineOps.trim(withLayer(), 1, 0.0, 4.0)
+        assertEquals(12.0, p.layers.single().start, 1e-9)
+    }
+
+    @Test fun layerMoveAndTiming() {
+        var p = TimelineOps.moveLayer(withLayer(), "t", -3.0)
+        assertEquals(0.0, p.layers.single().start, 1e-9)
+        assertEquals(2.0, p.layers.single().end, 1e-9)
+        p = TimelineOps.timeLayer(p, "t", 0.0, 0.05)
+        assertEquals(TimelineOps.MIN_LENGTH, p.layers.single().length, 1e-9)
+        p = TimelineOps.duplicateLayer(p, "t", "t2")
+        assertEquals(2, p.layers.size)
+        p = TimelineOps.deleteLayer(p, "t")
+        assertEquals(listOf("t2"), p.layers.map { it.id })
+    }
 }

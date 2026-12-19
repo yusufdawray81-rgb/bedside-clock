@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import com.dawray.edity.edit.TimelineOps
 import com.dawray.edity.plan.AudioClip
 import com.dawray.edity.plan.EditPlan
+import com.dawray.edity.plan.Layer
 import com.dawray.edity.plan.Segment
 import com.dawray.edity.ui.theme.EdityColors
 import kotlin.math.ceil
@@ -100,6 +101,7 @@ fun TimelineView(
     val density = LocalDensity.current
     val currentPps by rememberUpdatedState(pps)
     val lanes = remember(plan.audioClips) { TimelineOps.audioLanes(plan.audioClips) }
+    val layerLanes = remember(plan.layers) { TimelineOps.layerLanes(plan.layers) }
 
     BoxWithConstraints(
         modifier
@@ -134,6 +136,19 @@ fun TimelineView(
                     .pointerInput(Unit) { detectTapGestures { state.selection = null } },
             ) {
                 Ruler(halfPx, pps, plan.duration, Modifier.fillMaxWidth().height(RulerH))
+                // Text, stickers, photos and doodles; overlapping ones get their own row.
+                layerLanes.forEach { lane ->
+                    Box(Modifier.fillMaxWidth().height(LaneH).padding(vertical = 2.dp)) {
+                        lane.forEach { layer ->
+                            LayerBox(
+                                state = state,
+                                layer = layer,
+                                pps = pps,
+                                modifier = Modifier.offset(x = xDp(layer.start)).width(wDp(layer.length)).fillMaxHeight(),
+                            )
+                        }
+                    }
+                }
                 // Sounds on the audio track; overlapping ones get their own row.
                 lanes.forEach { lane ->
                     Box(Modifier.fillMaxWidth().height(LaneH).padding(vertical = 2.dp)) {
@@ -168,7 +183,7 @@ fun TimelineView(
         }
 
         // Fixed parts that don't scroll: "Add audio" next to the playhead, mute on the left, + on the right.
-        val addRowTop = RulerH + LaneH * lanes.size
+        val addRowTop = RulerH + LaneH * (lanes.size + layerLanes.size)
         Row(
             Modifier
                 .offset(x = half + 8.dp, y = addRowTop + 4.dp)
@@ -349,37 +364,83 @@ private fun Wave(cache: MediaCache, uri: String, from: Double, pps: Float, modif
 /** A sound on the audio track. When selected: drag it to move, handles to trim. */
 @Composable
 private fun SoundBox(state: EditorState, clip: AudioClip, cache: MediaCache, pps: Float, modifier: Modifier) {
-    val selected = (state.selection as? Selection.Sound)?.id == clip.id
-    val currentPps by rememberUpdatedState(pps)
     val id = clip.id
+    ItemBox(
+        state = state,
+        selected = (state.selection as? Selection.Sound)?.id == id,
+        onSelect = { state.selection = Selection.Sound(id) },
+        pps = pps,
+        color = EdityColors.Golden.copy(alpha = 0.18f),
+        move = { p, d -> p.audioClips.firstOrNull { it.id == id }?.let { TimelineOps.moveAudio(p, id, it.start + d) } ?: p },
+        trimLeft = { p, d -> p.audioClips.firstOrNull { it.id == id }?.let { TimelineOps.trimAudio(p, id, it.`in` + d, it.out) } ?: p },
+        trimRight = { p, d -> p.audioClips.firstOrNull { it.id == id }?.let { TimelineOps.trimAudio(p, id, it.`in`, it.out + d) } ?: p },
+        label = clip.name,
+        modifier = modifier,
+    ) {
+        Wave(cache, clip.uri, clip.`in`, pps, Modifier.fillMaxSize(), EdityColors.Golden.copy(alpha = 0.55f))
+    }
+}
+
+/** Text, a sticker, a photo or a doodle on the layers track. */
+@Composable
+private fun LayerBox(state: EditorState, layer: Layer, pps: Float, modifier: Modifier) {
+    val id = layer.id
+    val label = when (layer.kind) {
+        Layer.TEXT -> layer.text.replace('\n', ' ').ifBlank { "Text" }
+        Layer.STICKER -> layer.text
+        Layer.PHOTO -> "Photo"
+        else -> "Doodle"
+    }
+    ItemBox(
+        state = state,
+        selected = (state.selection as? Selection.Layer)?.id == id,
+        onSelect = { state.selection = Selection.Layer(id) },
+        pps = pps,
+        color = if (layer.kind == Layer.TEXT) EdityColors.Cream.copy(alpha = 0.16f) else EdityColors.SurfaceHigh,
+        move = { p, d -> p.layers.firstOrNull { it.id == id }?.let { TimelineOps.moveLayer(p, id, it.start + d) } ?: p },
+        trimLeft = { p, d -> p.layers.firstOrNull { it.id == id }?.let { TimelineOps.timeLayer(p, id, it.start + d, it.end) } ?: p },
+        trimRight = { p, d -> p.layers.firstOrNull { it.id == id }?.let { TimelineOps.timeLayer(p, id, it.start, it.end + d) } ?: p },
+        label = label,
+        modifier = modifier,
+    ) {}
+}
+
+/**
+ * Something on a track that can be selected, dragged along the timeline, and
+ * trimmed by its handles. [move] and friends get the plan from before the drag
+ * and how many seconds the finger has moved.
+ */
+@Composable
+private fun ItemBox(
+    state: EditorState,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    pps: Float,
+    color: Color,
+    move: (EditPlan, Double) -> EditPlan,
+    trimLeft: (EditPlan, Double) -> EditPlan,
+    trimRight: (EditPlan, Double) -> EditPlan,
+    label: String,
+    modifier: Modifier,
+    background: @Composable () -> Unit,
+) {
+    val currentPps by rememberUpdatedState(pps)
+    val currentMove by rememberUpdatedState(move)
+    val currentLeft by rememberUpdatedState(trimLeft)
+    val currentRight by rememberUpdatedState(trimRight)
+    val currentSelect by rememberUpdatedState(onSelect)
     Box(
         modifier
             .padding(horizontal = 1.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(EdityColors.Golden.copy(alpha = 0.18f))
+            .background(color)
             .then(if (selected) Modifier.border(2.dp, EdityColors.Golden, RoundedCornerShape(8.dp)) else Modifier)
-            .pointerInput(Unit) { detectTapGestures { state.selection = Selection.Sound(id) } }
-            .then(
-                if (!selected) Modifier else Modifier.pointerInput(id) {
-                    var start: EditPlan? = null
-                    var acc = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { start = state.committed; acc = 0f },
-                        onDragEnd = { state.commit(state.plan) },
-                        onDragCancel = { state.cancelPreview() },
-                    ) { change, dx ->
-                        change.consume()
-                        acc += dx
-                        val p = start ?: return@detectHorizontalDragGestures
-                        val c = p.audioClips.firstOrNull { it.id == id } ?: return@detectHorizontalDragGestures
-                        state.preview(TimelineOps.moveAudio(p, id, c.start + acc / currentPps))
-                    }
-                },
-            ),
+            .pointerInput(Unit) { detectTapGestures { currentSelect() } }
+            .then(if (!selected) Modifier else Modifier.dragging(state) { p, dx -> currentMove(p, dx / currentPps) }),
     ) {
-        Wave(cache, clip.uri, clip.`in`, pps, Modifier.fillMaxSize(), EdityColors.Golden.copy(alpha = 0.55f))
+        background()
         Text(
-            clip.name,
+            label,
             style = MaterialTheme.typography.labelMedium,
             color = EdityColors.Cream,
             maxLines = 1,
@@ -387,31 +448,31 @@ private fun SoundBox(state: EditorState, clip: AudioClip, cache: MediaCache, pps
             modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = if (selected) 18.dp else 8.dp),
         )
         if (selected) {
-            fun handle(left: Boolean) = Modifier
-                .width(HandleW)
-                .fillMaxHeight()
-                .background(EdityColors.Golden)
-                .pointerInput(left) {
-                    var start: EditPlan? = null
-                    var acc = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { start = state.committed; acc = 0f },
-                        onDragEnd = { state.commit(state.plan) },
-                        onDragCancel = { state.cancelPreview() },
-                    ) { change, dx ->
-                        change.consume()
-                        acc += dx
-                        val p = start ?: return@detectHorizontalDragGestures
-                        val c = p.audioClips.firstOrNull { it.id == id } ?: return@detectHorizontalDragGestures
-                        val delta = acc / currentPps
-                        state.preview(
-                            if (left) TimelineOps.trimAudio(p, id, c.`in` + delta, c.out)
-                            else TimelineOps.trimAudio(p, id, c.`in`, c.out + delta),
-                        )
-                    }
-                }
-            Box(handle(true).align(Alignment.CenterStart), contentAlignment = Alignment.Center) { Grip() }
-            Box(handle(false).align(Alignment.CenterEnd), contentAlignment = Alignment.Center) { Grip() }
+            Box(
+                Modifier.align(Alignment.CenterStart).width(HandleW).fillMaxHeight().background(EdityColors.Golden)
+                    .dragging(state) { p, dx -> currentLeft(p, dx / currentPps) },
+                contentAlignment = Alignment.Center,
+            ) { Grip() }
+            Box(
+                Modifier.align(Alignment.CenterEnd).width(HandleW).fillMaxHeight().background(EdityColors.Golden)
+                    .dragging(state) { p, dx -> currentRight(p, dx / currentPps) },
+                contentAlignment = Alignment.Center,
+            ) { Grip() }
         }
+    }
+}
+
+/** Horizontal drag that previews [change] live and commits it when the finger lifts. */
+private fun Modifier.dragging(state: EditorState, change: (EditPlan, Float) -> EditPlan): Modifier = pointerInput(Unit) {
+    var start: EditPlan? = null
+    var acc = 0f
+    detectHorizontalDragGestures(
+        onDragStart = { start = state.committed; acc = 0f },
+        onDragEnd = { state.commit(state.plan) },
+        onDragCancel = { state.cancelPreview() },
+    ) { c, dx ->
+        c.consume()
+        acc += dx
+        start?.let { state.preview(change(it, acc)) }
     }
 }

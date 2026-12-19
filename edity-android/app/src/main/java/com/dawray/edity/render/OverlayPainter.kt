@@ -12,6 +12,7 @@ import android.graphics.Typeface
 import android.os.Build
 import androidx.core.content.res.ResourcesCompat
 import com.dawray.edity.R
+import com.dawray.edity.look.CaptionStyles
 import com.dawray.edity.look.Captions
 import com.dawray.edity.look.Layout
 import com.dawray.edity.look.Timeline
@@ -24,9 +25,15 @@ import java.io.File
  * The same code draws the preview (on screen) and the export (into each frame),
  * so what you see is what you get. Sizes are fractions of the frame width.
  */
-class OverlayPainter(context: Context, private val plan: EditPlan, private val dir: File? = null) {
+class OverlayPainter(
+    context: Context,
+    private val plan: EditPlan,
+    private val dir: File? = null,
+    private val layerPainter: LayerPainter = LayerPainter(context, dir),
+) {
     private val groups = if (plan.captions == null) emptyList() else Captions.groups(Timeline(plan).words())
     private val captionsY = plan.captions?.y ?: 0.66
+    private val captionStyle = CaptionStyles.byId(plan.captions?.preset)
     private val hook = plan.hook
 
     private val typeface: Typeface = run {
@@ -68,21 +75,41 @@ class OverlayPainter(context: Context, private val plan: EditPlan, private val d
             }
             (plan.overlays.indexOf(o) + 1) * 32 + step
         }
-        return (photoStep.toLong() shl 40) or ((gIndex + 1L) shl 24) or ((active + 1L) shl 16) or (pop.toLong() shl 8) or hookPop.toLong()
+        val layers = plan.layers.filter { t >= it.start && t < it.end }.map { it.id }.hashCode().toLong() and 0xFFFF
+        return (layers shl 48) or (photoStep.toLong() shl 40) or ((gIndex + 1L) shl 24) or ((active + 1L) shl 16) or (pop.toLong() shl 8) or hookPop.toLong()
     }
+
+    /** The topmost layer showing at time [t] under the point (px, py), allowing for its rotation. */
+    fun layerAt(t: Double, px: Float, py: Float, width: Int, height: Int): com.dawray.edity.plan.Layer? =
+        plan.layers.lastOrNull { l ->
+            if (t < l.start || t >= l.end) return@lastOrNull false
+            val r = layerPainter.bounds(l, width, height)
+            val a = Math.toRadians(-l.rotation)
+            val dx = px - r.centerX()
+            val dy = py - r.centerY()
+            val lx = (dx * Math.cos(a) - dy * Math.sin(a)).toFloat() + r.centerX()
+            val ly = (dx * Math.sin(a) + dy * Math.cos(a)).toFloat() + r.centerY()
+            val slop = width * 0.03f
+            lx >= r.left - slop && lx <= r.right + slop && ly >= r.top - slop && ly <= r.bottom + slop
+        }
+
+    fun layerBounds(layer: com.dawray.edity.plan.Layer, width: Int, height: Int): RectF = layerPainter.bounds(layer, width, height)
 
     fun draw(canvas: Canvas, t: Double, width: Int, height: Int) {
         drawPhoto(canvas, t, width, height)
+        for (layer in plan.layers) if (t >= layer.start && t < layer.end) layerPainter.draw(canvas, layer, width, height)
         drawHook(canvas, t, width, height)
         drawCaption(canvas, t, width, height)
     }
 
     private fun drawCaption(canvas: Canvas, t: Double, width: Int, height: Int) {
         val g = Captions.at(groups, t) ?: return
-        val size = width * 0.075f
+        val style = captionStyle
+        val size = width * style.size
         val maxWidth = width * (Layout.SAFE.right - Layout.SAFE.left).toFloat()
         fill.textSize = size
-        var widths = g.words.map { fill.measureText(it.text) }
+        val texts = g.words.map { if (style.uppercase) it.text.uppercase() else it.text }
+        var widths = texts.map { fill.measureText(it) }
         val space = fill.measureText(" ")
         var total = widths.sum() + space * (g.words.size - 1)
         // Shrink long groups so they stay inside the safe zone.
@@ -90,7 +117,7 @@ class OverlayPainter(context: Context, private val plan: EditPlan, private val d
         fill.textSize = size * fit
         stroke.textSize = size * fit
         stroke.strokeWidth = size * fit * 0.16f
-        widths = g.words.map { fill.measureText(it.text) }
+        widths = texts.map { fill.measureText(it) }
         total = widths.sum() + fill.measureText(" ") * (g.words.size - 1)
 
         // Pop in: grow from 85% to 100% over the first 120 ms.
@@ -103,10 +130,22 @@ class OverlayPainter(context: Context, private val plan: EditPlan, private val d
         var x = (width - total) / 2f
         val baseline = cy + fill.textSize * 0.35f
         val active = g.activeIndex(t)
-        g.words.forEachIndexed { i, w ->
-            canvas.drawText(w.text, x, baseline, stroke)
-            fill.color = if (i == active) GOLDEN else WHITE
-            canvas.drawText(w.text, x, baseline, fill)
+        style.box?.let { color ->
+            val padX = fill.textSize * 0.45f
+            val padY = fill.textSize * 0.3f
+            box.color = color
+            canvas.drawRoundRect(
+                RectF(x - padX, cy - fill.textSize * 0.62f - padY, x + total + padX, cy + fill.textSize * 0.55f + padY),
+                fill.textSize * 0.3f, fill.textSize * 0.3f, box,
+            )
+            box.color = GOLDEN
+        }
+        texts.forEachIndexed { i, w ->
+            if (style.outline) canvas.drawText(w, x, baseline, stroke)
+            else if (style.box == null) fill.setShadowLayer(fill.textSize * 0.12f, 0f, fill.textSize * 0.05f, 0x99000000.toInt())
+            fill.color = if (i == active) style.active else style.text
+            canvas.drawText(w, x, baseline, fill)
+            fill.clearShadowLayer()
             x += widths[i] + fill.measureText(" ")
         }
         canvas.restore()

@@ -26,6 +26,7 @@ import androidx.media3.transformer.Transformer
 import com.dawray.edity.data.ExportFps
 import com.dawray.edity.plan.EditPlan
 import com.dawray.edity.render.CleanupAudioProcessor
+import com.dawray.edity.render.GradeEffect
 import com.dawray.edity.render.VolumeAudioProcessor
 import com.dawray.edity.render.ZoomEffect
 import com.dawray.edity.render.captionEffect
@@ -77,8 +78,9 @@ class Exporter(private val context: Context) {
                 // Never invents frames: 60 fps sources stay 60, and the 30 fps option drops to 30.
                 if (fps == ExportFps.Fps30) add(FrameDropEffect.createDefaultFrameDropEffect(30f))
                 add(Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
+                if (!plan.grade.isNeutral) add(GradeEffect(plan.grade))
                 if (plan.zooms.isNotEmpty()) add(ZoomEffect(plan))
-                if (plan.captions != null || plan.hook != null || plan.overlays.isNotEmpty()) add(captionEffect(context, plan, dir, w, h))
+                if (plan.captions != null || plan.hook != null || plan.overlays.isNotEmpty() || plan.layers.isNotEmpty()) add(captionEffect(context, plan, dir, w, h))
             }
             val audioEffects = listOfNotNull(
                 plan.audio?.let { CleanupAudioProcessor(it) },

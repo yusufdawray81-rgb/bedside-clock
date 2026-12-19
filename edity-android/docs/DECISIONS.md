@@ -60,3 +60,14 @@ Small design choices made while building, newest last. The PRD (docs/PRD.md) win
 - **Export is 1080p at up to 60 fps.** Frames are never invented: a 60 fps clip exports at 60, a 30 fps clip stays 30 (doubling frames adds file size, not smoothness).
 - **Known limit:** AI-placed zooms, title and photos sit at fixed times, so cutting before them shifts what they line up with. Phase 2 moves them with the cut.
 - **Portrait only**, so the editor never restarts mid-edit on rotation.
+
+## Redesign, phase 2 (2026-12-19)
+
+- **Layers.** Text, stickers, photos, cutouts and doodles are all one `Layer` type in the plan (position, scale, rotation, time range). One painter (`render/LayerPainter`) draws them in the preview and in the export, so they match.
+- **Cuts ripple.** Deleting, trimming or duplicating a clip now shifts layers, AI zooms, the title and photos with it. Audio track clips stay where they are (they're timed to the music, not the picture).
+- **Colour.** Adjust (brightness, contrast, saturation, warmth) and 8 filters are one 4x4 colour matrix, applied live to the preview and in the export. No LUT files.
+- **Captions** use the on-device whisper model (downloaded once). Five looks; tap any word to fix it.
+- **Remove pauses** finds quiet gaps over 0.6 s from the sound level (threshold from the clip's own loudness) and cuts them, leaving 0.12 s either side.
+- **Cutout** uses ML Kit selfie segmentation on the phone. Works for people only; Edi says so if no person is found.
+- **Voiceover** records AAC on the phone and lands on the audio track. Sound effects stay synthesised (no files, no licences).
+- **Edi the buddy** gives rule-based tips from the plan (no model yet) and runs small jobs: remove pauses, clean sound, captions, add a title. Phase 3 swaps the tips for the on-device model.

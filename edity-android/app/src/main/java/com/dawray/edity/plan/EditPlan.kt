@@ -40,6 +40,10 @@ data class EditPlan(
     val audioClips: List<AudioClip> = emptyList(),
     /** Volume of the clips' own sound, 0 (muted) to 1. */
     val videoVolume: Double = 1.0,
+    /** Text, stickers, photos and doodles placed by hand, drawn in list order (last on top). */
+    val layers: List<Layer> = emptyList(),
+    /** Colour: adjust sliders and a filter, applied to the whole video. */
+    val grade: Grade = Grade(),
 ) {
     /** Length of the finished video. */
     val duration: Double get() = segments.sumOf { it.out - it.`in` }
@@ -84,6 +88,7 @@ data class Hook(
 
 @Serializable
 data class Captions(
+    /** One of [com.dawray.edity.look.CaptionStyles]. */
     val preset: String = "bold-white-gold",
     /** Centre of the caption line as a fraction of the frame height. */
     val y: Double = 0.66,
@@ -163,4 +168,55 @@ data class AudioClip(
 ) {
     val length: Double get() = out - `in`
     val end: Double get() = start + length
+}
+
+/**
+ * Something drawn on top of the video for a while: text, a sticker (an emoji),
+ * a photo or a doodle. Position is the centre as frame fractions; [scale] is the
+ * width as a fraction of the frame width (for text: the letter height).
+ */
+@Serializable
+data class Layer(
+    val id: String,
+    val kind: String,
+    val start: Double,
+    val end: Double,
+    val x: Double = 0.5,
+    val y: Double = 0.4,
+    val scale: Double = 0.5,
+    /** Degrees, clockwise. */
+    val rotation: Double = 0.0,
+    val text: String = "",
+    val font: String = "classic",
+    /** ARGB as "#RRGGBB". */
+    val color: String = "#FFFFFF",
+    val align: String = "center",
+    /** "none", "shadow", "box" or "outline". */
+    val bg: String = "shadow",
+    /** Picture in the project folder (photo, cutout or doodle). */
+    val file: String = "",
+    /** Picture width / height. */
+    val aspect: Double = 1.0,
+) {
+    val length: Double get() = end - start
+
+    companion object {
+        const val TEXT = "text"
+        const val STICKER = "sticker"
+        const val PHOTO = "photo"
+        const val DOODLE = "doodle"
+    }
+}
+
+/** Colour settings, each from -1 to 1 (0 = untouched), plus a named filter at [intensity]. */
+@Serializable
+data class Grade(
+    val brightness: Double = 0.0,
+    val contrast: Double = 0.0,
+    val saturation: Double = 0.0,
+    val warmth: Double = 0.0,
+    val filter: String = "none",
+    val intensity: Double = 1.0,
+) {
+    val isNeutral: Boolean get() = this == Grade() || (filter == "none" && brightness == 0.0 && contrast == 0.0 && saturation == 0.0 && warmth == 0.0)
 }
