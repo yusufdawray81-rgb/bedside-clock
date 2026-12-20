@@ -95,6 +95,19 @@ fun StyleCard(refsVersion: Int, modifier: Modifier = Modifier) {
                     "${fmt(p.pictures.perMinute)} a minute, ${if (p.pictures.full) "full screen" else "as a card"}, ${fmt(p.pictures.seconds)} s each" +
                         (if (p.pictures.labels.isNotEmpty()) " (${p.pictures.labels.take(3).joinToString(", ").lowercase()})" else ""),
             )
+            p.captionPreset?.let { id -> com.dawray.edity.presets.PresetLibrary.caption(id)?.let { Fact("Closest preset", it.name) } }
+            Fact(
+                "Transitions",
+                p.transitions.share.filter { it.value >= 0.03 }.entries.sortedByDescending { it.value }.joinToString(", ") {
+                    "${com.dawray.edity.presets.PresetLibrary.transition(it.key).name.lowercase()} on ${(it.value * 100).roundToInt()}% of cuts"
+                }.ifBlank { "plain cuts" },
+            )
+            Fact("Pop-up words", if (p.popups.perMinute < 0.5) "none" else "${fmt(p.popups.perMinute)} a minute, ${fmt(p.popups.seconds)} s each")
+            Fact(
+                "Sound effects",
+                if (!p.sfx.learned) "my usual (whoosh on zooms, pop on pictures)" else
+                    p.sfx.rate.filter { it.value >= 0.1 }.entries.joinToString(", ") { (on, r) -> "${p.sfx.sound[on] ?: "pop"} on ${(r * 100).roundToInt()}% of ${on}s" }.ifBlank { "hardly any" },
+            )
             Fact("Opening", if (p.title != null) "a title for ${fmt(p.title.seconds)} s" else "straight in, no title")
             Fact("Ending", p.ending?.let { "\u201C${it.text}\u201D for the last ${fmt(it.seconds)} s" } ?: "no closing line")
             Fact("Colour", if (p.grade.isNeutral) "natural" else if (p.grade.filter != "none") p.grade.filter else "tuned")

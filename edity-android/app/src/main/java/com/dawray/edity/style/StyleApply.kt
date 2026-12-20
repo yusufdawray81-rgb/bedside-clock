@@ -71,6 +71,7 @@ object StyleApply {
             layers = plan.layers + popups + listOfNotNull(ending),
             grade = profile.grade,
             transitions = transitions,
+            looks = (plan.looks + profile.looks).distinct(),
         )
     }
 

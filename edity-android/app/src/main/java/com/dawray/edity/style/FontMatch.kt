@@ -23,8 +23,11 @@ object FontMatch {
     /** Size words are drawn at for comparing. */
     const val MEASURE_SIZE = 96.0
 
-    /** Caption fonts to choose from (ids from the Text tool). Variable fonts are tried at several weights. */
-    val candidates = listOf("classic", "montserrat", "poppins", "bebas", "anton", "archivo", "clean", "serif")
+    /**
+     * Caption fonts to choose from: every font in the free preset library
+     * (ids from the Text tool). Variable fonts are tried at several weights.
+     */
+    val candidates: List<String> get() = com.dawray.edity.presets.PresetLibrary.fonts.map { it.id }
 
     /** Fonts that can be drawn at any weight. */
     val variable = setOf("montserrat")
@@ -36,8 +39,9 @@ object FontMatch {
 
     /** The weight a fixed font is drawn at, for describing it. */
     fun fixedWeight(font: String) = when (font) {
-        "bebas", "clean", "serif", "mono", "hand" -> 700
-        "poppins" -> 800
+        "bebas", "clean", "serif", "mono", "hand", "oswald" -> 700
+        "poppins", "inter", "playfair" -> 800
+        "bangers", "luckiest", "lilita", "titan", "bungee", "righteous", "marker", "pacifico", "caveat" -> 400
         else -> 900
     }
 
@@ -45,7 +49,7 @@ object FontMatch {
         "classic" to "Nunito", "montserrat" to "Montserrat", "poppins" to "Poppins", "bebas" to "Bebas Neue",
         "anton" to "Anton", "archivo" to "Archivo Black", "clean" to "a clean sans", "serif" to "a serif font",
         "mono" to "a typewriter font", "hand" to "handwriting", "inter" to "Inter",
-    )
+    ) + com.dawray.edity.presets.PresetLibrary.fonts.filter { it.id !in setOf("classic", "clean", "serif", "mono", "hand") }.associate { it.id to it.name }
 
     fun weightName(weight: Int) = when {
         weight >= 900 -> "black"

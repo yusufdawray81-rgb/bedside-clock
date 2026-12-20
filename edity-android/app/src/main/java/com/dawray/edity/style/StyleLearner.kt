@@ -59,6 +59,7 @@ object StyleLearner {
             transitions = transitions(stats),
             popups = popups(stats),
             sfx = sfx(stats),
+            looks = looks(stats),
             grade = grade(
                 median(stats.map { it.saturation })!!,
                 median(stats.map { it.brightness })!!,
@@ -66,7 +67,10 @@ object StyleLearner {
             ),
         )
         val withMood = profile.copy(mood = mood(profile, median(stats.map { it.brightness })!!, median(stats.map { it.saturation })!!))
-        return withMood.copy(feel = describe(withMood))
+        return withMood.copy(
+            feel = describe(withMood),
+            captionPreset = withMood.caption?.let { com.dawray.edity.presets.PresetLibrary.nearestCaption(it).id },
+        )
     }
 
     /** How pictures are used across the references. */
@@ -91,10 +95,16 @@ object StyleLearner {
         if (seen.isEmpty()) return TransitionStyle()
         val fancy = seen.filter { it.kind != "cut" }
         return TransitionStyle(
-            share = fancy.groupingBy { it.kind }.eachCount().mapValues { round(it.value.toDouble() / seen.size) },
+            // Kinds as the preset library names them, so each can be drawn.
+            share = fancy.groupingBy { com.dawray.edity.presets.PresetLibrary.nearestTransition(it.kind).id }.eachCount()
+                .filterKeys { it != "cut" }.mapValues { round(it.value.toDouble() / seen.size) },
             seconds = round((median(fancy.map { it.d }) ?: 0.3).coerceIn(0.15, 0.8)),
         )
     }
+
+    /** Film looks (vignette, letterbox) that most references have. */
+    fun looks(stats: List<RefStats>): List<String> =
+        stats.flatMap { it.looks }.groupingBy { it }.eachCount().filter { it.value * 2 > stats.size }.keys.sorted()
 
     /** Key words popping up mid-video: how often, how they look, where. */
     fun popups(stats: List<RefStats>): PopupStyle {
@@ -203,6 +213,7 @@ object StyleLearner {
         }
         p.transitions.share.maxByOrNull { it.value }?.takeIf { it.value >= 0.1 }?.let { parts += "${it.key.replace('_', ' ')} transitions" }
         if (p.popups.perMinute >= 0.5) parts += "key words pop up"
+        p.looks.forEach { parts += it.replace('_', ' ') }
         if (p.sfx.learned) parts += if (p.sfx.rate.values.any { it >= 0.3 }) "sound effects on ${p.sfx.rate.filter { it.value >= 0.3 }.keys.joinToString(" and ") { it + "s" }}" else "hardly any sound effects"
         if (p.title != null) parts += "opens with a title"
         p.ending?.let { parts += "ends with \"${it.text}\"" }

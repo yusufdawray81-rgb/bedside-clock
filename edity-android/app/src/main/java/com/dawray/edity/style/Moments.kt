@@ -94,6 +94,18 @@ object Moments {
         } ?: 0
     }
 
+    // ---------------------------------------------------------------- film looks
+
+    /** Film looks seen all through a video: black bars top and bottom ("letterbox"). */
+    fun filmLooks(frames: List<FloatArray>): List<String> {
+        if (frames.size < 6) return emptyList()
+        val s = FrameMath.SIZE
+        val band = (s * 0.08).toInt().coerceAtLeast(2)
+        fun rows(f: FloatArray, from: Int, to: Int) = (from until to).sumOf { y -> (0 until s).sumOf { x -> f[y * s + x].toDouble() } } / ((to - from) * s)
+        val barred = frames.count { f -> rows(f, 0, band) < 0.05 && rows(f, s - band, s) < 0.05 && rows(f, s / 3, 2 * s / 3) > 0.12 }
+        return if (barred >= frames.size * 0.9) listOf("letterbox") else emptyList()
+    }
+
     // ---------------------------------------------------------------- pop-ups
 
     /**

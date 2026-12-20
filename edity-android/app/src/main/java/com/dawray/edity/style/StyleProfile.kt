@@ -61,6 +61,8 @@ data class RefStats(
     val sfx: List<SfxEvent> = emptyList(),
     /** Whether the sound was studied (false: no sound track, or it couldn't be read). */
     val heard: Boolean = false,
+    /** Film looks seen all through it (preset library ids: "vignette", "letterbox"). */
+    val looks: List<String> = emptyList(),
 )
 
 /** How cuts go from shot to shot: share of cuts for each transition kind (the rest are plain cuts). */
@@ -152,6 +154,10 @@ data class StyleProfile(
     val transitions: TransitionStyle = TransitionStyle(),
     val popups: PopupStyle = PopupStyle(),
     val sfx: SfxStyle = SfxStyle(),
+    /** Film looks from the preset library drawn over the whole video. */
+    val looks: List<String> = emptyList(),
+    /** The caption preset in the library closest to the learned captions (shown, and used if a look can't be read). */
+    val captionPreset: String? = null,
     /** How many of the owner's fixes have been learned from. */
     val fixes: Int = 0,
     /** The latest things the owner changed, newest last (shown to the on-device model). */

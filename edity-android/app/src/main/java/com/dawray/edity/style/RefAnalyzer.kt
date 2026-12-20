@@ -136,6 +136,7 @@ class RefAnalyzer(private val context: Context) {
                 popups = popups,
                 sfx = sfx,
                 heard = sound != null,
+                looks = Moments.filmLooks(thumbs),
             )
         } finally {
             r.release()

@@ -117,4 +117,22 @@ class MomentsTest {
         // Nothing heard: Edity's own habits stay.
         assertTrue(!StyleLearner.sfx(listOf(stats[0].copy(heard = false))).learned)
     }
+
+    @Test fun seesLetterboxBars() {
+        val barred = List(10) { FloatArray(s * s) { i -> val y = i / s; if (y < 5 || y >= s - 5) 0f else 0.5f } }
+        assertEquals(listOf("letterbox"), Moments.filmLooks(barred))
+        assertTrue(Moments.filmLooks(List(10) { scene(it) }).isEmpty())
+    }
+
+    @Test fun transitionKindsAreLibraryIds() {
+        val stats = listOf(RefStats(duration = 30.0, transitions = listOf(TransitionEvent(2.0, "dissolve", 0.3), TransitionEvent(4.0, "cut"), TransitionEvent(6.0, "whip_left", 0.2))))
+        val t = StyleLearner.transitions(stats)
+        assertTrue(t.share.keys.all { com.dawray.edity.presets.PresetLibrary.transitions.any { p -> p.id == it } })
+        assertEquals(1.0 / 3, t.share["dissolve"]!!, 1e-3)
+    }
+
+    @Test fun fontCandidatesComeFromTheLibrary() {
+        assertTrue("bangers" in FontMatch.candidates && "montserrat" in FontMatch.candidates)
+        FontMatch.candidates.forEach { assertTrue(FontMatch.names.containsKey(it)) }
+    }
 }
