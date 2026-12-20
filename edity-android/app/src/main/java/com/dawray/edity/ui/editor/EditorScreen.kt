@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -309,6 +310,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 1) {
         if (clipsMade > 1) state.edi("I made $clipsMade clips. This is the strongest one; the others are in Projects.", 7)
     }
     var fullscreen by remember { mutableStateOf(false) }
+    var unsure by remember { mutableStateOf<Pair<String, List<EdiCommands.Kind>>?>(null) }
     var cutoutNext by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var volumeFor by remember { mutableStateOf<VolumeTarget?>(null) }
@@ -395,10 +397,8 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 1) {
             }
             val c = cmd
             if (c == null) {
-                say(
-                    if (brain.isReady) "I can't do that one yet. Try \"bigger captions\", \"remove pauses\" or \"warm filter\"."
-                    else "I didn't get that. Try \"bigger captions\" or \"remove pauses\". Download my brain in AI editing and I'll understand more.",
-                )
+                // Not sure: ask instead of guessing.
+                unsure = request to EdiCommands.suggest(request)
                 return@launch
             }
             when (c.id) {
@@ -617,6 +617,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 1) {
                     }
                     null -> ToolRow(
                         listOf(
+                            Tool("Why?", Icons.Rounded.Lightbulb) { player.pause(); sheet = Sheet.Why },
                             Tool("Script", Icons.Rounded.Description) { openScript() },
                             Tool("Audio", Icons.Rounded.MusicNote) { addAudio.launch(arrayOf("audio/*")) },
                             Tool("Text", Icons.Rounded.TextFields) { sheet = Sheet.Text(null) },
@@ -707,6 +708,15 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 1) {
             onRemove = { sheet = null; state.commit(state.committed.copy(captions = null)) },
             onDismiss = { sheet = null },
         )
+        Sheet.Why -> WhySheet(
+            plan = state.committed,
+            onUndo = { d ->
+                state.commit(com.dawray.edity.edit.Decisions.undo(state.committed, d))
+                state.edi(if (d is com.dawray.edity.edit.Decisions.CutWords) "Put back. Your call." else "Undone. Just that one.")
+            },
+            onSeek = { t -> scope.launch { scroll.scrollTo((t * pps).roundToInt()) } },
+            onDismiss = { if (sheet == Sheet.Why) sheet = null },
+        )
         Sheet.Script -> ScriptSheet(
             plan = state.committed,
             onCut = { words, picked ->
@@ -736,6 +746,25 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 1) {
         else -> {}
     }
 
+    unsure?.let { (request, options) ->
+        AlertDialog(
+            onDismissRequest = { unsure = null },
+            containerColor = EdityColors.Surface,
+            title = { Text("Did you mean…", style = MaterialTheme.typography.titleMedium) },
+            text = {
+                Column {
+                    Text("I wasn't sure what \u201C${request.take(60)}\u201D means, so I'd rather ask than guess.", color = EdityColors.Muted)
+                    Spacer(Modifier.height(12.dp))
+                    options.forEach { k ->
+                        TextButton(onClick = { unsure = null; askEdi(EdiCommands.phrase(k)) }) {
+                            Text(k.says, color = EdityColors.Golden, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { unsure = null }) { Text("None of these", color = EdityColors.Muted) } },
+        )
+    }
     if (renaming) {
         RenameDialog(plan.name, onDismiss = { renaming = false }) { state.rename(it); renaming = false }
     }
@@ -781,6 +810,7 @@ private sealed interface Sheet {
     data object Doodle : Sheet
     data object Overlay : Sheet
     data object Script : Sheet
+    data object Why : Sheet
 }
 
 private fun timelineHeight(plan: EditPlan) =

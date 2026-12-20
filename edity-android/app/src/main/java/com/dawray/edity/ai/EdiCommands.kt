@@ -58,6 +58,25 @@ object EdiCommands {
         }
     }
 
+    /** A plain way to ask for each job, shown when Edi isn't sure what you meant. */
+    fun phrase(kind: Kind): String = when (kind.id) {
+        "filter" -> "warm filter"
+        "title" -> "new title"
+        else -> kind.keywords.first().joinToString(" ")
+    }
+
+    /**
+     * When a request isn't clear, Edi asks instead of guessing: the jobs that
+     * share the most words with it (up to 3). Common jobs if nothing matches.
+     */
+    fun suggest(request: String): List<Kind> {
+        val tokens = request.lowercase().replace(Regex("[^a-z0-9' ]"), " ").split(" ").filter { it.length >= 3 }
+        fun hit(word: String) = tokens.any { it == word || it.startsWith(word) || word.startsWith(it) }
+        val scored = all.map { k -> k to k.keywords.flatten().distinct().count(::hit) }.filter { it.second > 0 }
+        val picked = scored.sortedByDescending { it.second }.map { it.first }.take(3)
+        return picked.ifEmpty { listOf("remove_ums", "captions_bigger", "remove_pauses").mapNotNull(::kind) }
+    }
+
     /** Reads the model's JSON answer. Null if it isn't a command Edi knows. */
     fun fromModel(answer: String): EdiCommand? {
         val id = Regex("\"command\"\\s*:\\s*\"([a-z_]+)\"").find(answer)?.groupValues?.get(1) ?: return null

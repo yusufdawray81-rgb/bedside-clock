@@ -117,3 +117,12 @@ The owner asked for stock pictures with no key in the app at all.
 - **Credit.** CC BY needs the author credited. The credit ("Photo by X, CC BY 2.0, via Openverse") is on the photo's layer and in the plan; Settings tells the owner to paste it into the post caption.
 - Photos are downloaded at full size (capped at 40 MB) and centre-cropped on the phone to the box size, since neither library crops for us.
 - The Unsplash key field is removed from Settings, and any saved key is wiped on first launch.
+
+## Ideas from Cobble (2026-12-20)
+
+The owner asked to study Cobble (cobble.video, an iPhone AI editor) and bring over what makes it good. From its site and App Store page: it keeps the best take of each line, asks instead of guessing, has a "Why?" on every AI edit with an undo for just that one, a style card, and a full timeline underneath. Edity already had the style card, the timeline, plain-words requests and one-step undo; it keeps everything on the phone (Cobble sends words and frames to a cloud model).
+
+- **Best take of each line.** Retakes are grouped (every take of the same line, not just pairs) and the best one is kept: most complete, ends on a finished sentence, fewest ums, fewest stumbling pauses. Near-ties still go to the last take. (`CleanCut.markRetakes`, `takeScore`.)
+- **Why?** A tool in the editor lists every choice the AI made (title, each cut um, each dropped take, each zoom, each photo) with the reason, and undoes just that one. Putting cut words back re-inserts that bit of the source right where it was said and moves later text, photos and zooms along (`edit/Decisions.kt`).
+- **Asks instead of guessing.** When Ask Edi doesn't understand a request, it shows "Did you mean…" with the 3 closest jobs instead of an error.
+- **Not copied:** cloud AI, accounts, watermarks, monthly limits.

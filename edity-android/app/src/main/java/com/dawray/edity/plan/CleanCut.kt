@@ -74,27 +74,50 @@ object CleanCut {
     }
 
     /**
-     * A retake is a sentence that repeats an earlier one within the retake window.
-     * The earlier take is cut and the later one kept. "Repeats" means at least
-     * 70% of the shorter sentence's words appear in order in the other one, and
-     * the shorter sentence has at least 3 words (so "Yeah." twice is not a retake).
-     * This also catches false starts: "So the main thing" then "So the main thing is focus."
+     * A retake is a sentence that repeats another one within the retake window.
+     * "Repeats" means at least 70% of the shorter sentence's words appear in
+     * order in the other one, and the shorter sentence has at least 3 words
+     * (so "Yeah." twice is not a retake). This also catches false starts:
+     * "So the main thing" then "So the main thing is focus."
+     *
+     * Every take of the same line is grouped, and only the best take is kept
+     * (like Cobble's "keeps the best one of each line"): the most complete
+     * one, ending on a finished sentence, with the fewest ums and stumbles.
+     * When takes are equally good, the last one wins (people usually nail it last).
      */
     fun markRetakes(sources: List<Source>, words: List<Word>, settings: Settings): List<Word> {
         val list = sentences(words, sources)
-        val cutIdx = mutableSetOf<Int>()
+        // Group the takes: each sentence joins the first later one it repeats.
+        val parent = IntArray(list.size) { it }
+        fun root(x: Int): Int { var r = x; while (parent[r] != r) r = parent[r]; return r }
         for (a in list.indices) {
             for (b in a + 1 until list.size) {
-                val earlier = list[a]
-                val later = list[b]
-                if (later.start - earlier.start > settings.retakeWindow) break
-                if (isRepeat(earlier.tokens, later.tokens)) {
-                    cutIdx += earlier.indices
+                if (list[b].start - list[a].start > settings.retakeWindow) break
+                if (isRepeat(list[a].tokens, list[b].tokens)) {
+                    parent[root(a)] = root(b)
                     break
                 }
             }
         }
+        val cutIdx = mutableSetOf<Int>()
+        list.indices.groupBy(::root).values.filter { it.size > 1 }.forEach { takes ->
+            val most = takes.maxOf { list[it].tokens.size }.coerceAtLeast(1)
+            val best = takes.maxWithOrNull(compareBy<Int>({ takeScore(list[it], words, most) }, { it }))!!
+            takes.filter { it != best }.forEach { cutIdx += list[it].indices }
+        }
         return words.mapIndexed { i, w -> if (i in cutIdx && w.cut == null) w.copy(cut = "retake") else w }
+    }
+
+    /** How good one take is: complete, finished, few ums, no stumbling pauses. Rounded so near-ties go to the later take. */
+    fun takeScore(take: Sentence, words: List<Word>, mostTokens: Int): Double {
+        val ws = take.indices.map { words[it] }
+        val complete = take.tokens.size.toDouble() / mostTokens
+        val last = ws.lastOrNull { it.cut == null }?.text?.trimEnd().orEmpty()
+        val finished = if (last.endsWith(".") || last.endsWith("!") || last.endsWith("?")) 1.0 else 0.0
+        val ums = ws.count { it.cut == "filler" }
+        val stumbles = ws.zipWithNext().count { (a, b) -> b.t - a.end > 0.6 }
+        val score = complete * 3.0 + finished - ums * 0.6 - stumbles * 0.4
+        return Math.round(score * 10) / 10.0
     }
 
     fun isRepeat(a: List<String>, b: List<String>): Boolean {
