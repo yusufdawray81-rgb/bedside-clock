@@ -27,4 +27,14 @@ class FontMatchTest {
     @Test fun everyCandidateHasAName() {
         FontMatch.candidates.forEach { assert(FontMatch.names.containsKey(it)) }
     }
+
+    @Test fun findsWeightAndTrueSize() {
+        // Montserrat gets heavier with weight; words drawn at 96 px are 70 px tall.
+        fun m(font: String, weight: Int, text: String): FontShape? =
+            if (font != "montserrat") null else FontShape(0.6 * 70 * text.length, 70.0, 0.25 + (weight - 500) / 1000.0)
+        val words = listOf(WordSample("HELLO", 0.6 * 35 * 5, 35.0, 0.6), WordSample("THERE", 0.6 * 35 * 5, 35.0, 0.6))
+        val fit = FontMatch.fit(words, ::m, FontMatch.options(listOf("montserrat")))!!
+        assertEquals(800, fit.weight)
+        assertEquals(48.0, fit.em, 1e-6)
+    }
 }

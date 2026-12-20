@@ -170,7 +170,7 @@ class RefAnalyzer(private val context: Context) {
         val result = runCatching { Tasks.await(recognizer.process(InputImage.fromBitmap(frame, 0))) }.getOrNull() ?: return emptyList()
         val w = frame.width
         val h = frame.height
-        return result.textBlocks.flatMap { it.lines }.mapNotNull { line ->
+        val found = result.textBlocks.flatMap { it.lines }.mapNotNull { line ->
             val box = line.boundingBox ?: return@mapNotNull null
             if (box.height() < w * 0.02 || line.text.count { it.isLetter() } < 2) return@mapNotNull null
             // The ring of pixels just outside the line is the background (or the caption box).
@@ -178,16 +178,31 @@ class RefAnalyzer(private val context: Context) {
             val ring = ring(frame, box.left - pad, box.top - pad, box.right + pad, box.bottom + pad)
             val boxColor = CaptionReader.box(ring)
             val bg = boxColor ?: CaptionReader.average(ring)
+            class Read(val ink: WordInk, val sample: WordSample, val wordBox: Int?, val height: Int)
             val words = line.elements.mapNotNull { e ->
                 val b = e.boundingBox ?: return@mapNotNull null
-                val ink = CaptionReader.word(pixels(frame, b.left, b.top, b.right, b.bottom), bg) ?: return@mapNotNull null
-                ink to WordSample(e.text, b.width().toDouble(), b.height().toDouble(), ink.ink)
+                // A box behind just this word (the word being said): an even colour right around it, unlike the line's.
+                val wpad = (b.height() * 0.12f).toInt().coerceAtLeast(1)
+                val own = CaptionReader.box(ring(frame, b.left - wpad, b.top - wpad, b.right + wpad, b.bottom + wpad))
+                val wordBox = own?.takeIf { FrameMath.distance(it, bg) > 80 }
+                val ink = CaptionReader.word(pixels(frame, b.left, b.top, b.right, b.bottom), wordBox ?: bg, b.width().coerceAtLeast(1)) ?: return@mapNotNull null
+                Read(ink, WordSample(e.text, b.width().toDouble(), b.height().toDouble(), ink.ink), wordBox, b.height())
             }
             if (words.isEmpty()) return@mapNotNull null
-            val inks = words.map { it.first }
+            val inks = words.map { it.ink }
             val main = inks.groupingBy { CaptionReader.quantise(it.color) }.eachCount().maxByOrNull { it.value }!!.key
             val accent = inks.map { CaptionReader.quantise(it.color) }.firstOrNull { FrameMath.distance(it, main) > 90 }
             val letters = line.text.filter { it.isLetter() }
+            val outline = inks.count { it.outline } * 2 >= inks.size
+            val shadow = !outline && inks.count { it.shadow } * 2 >= inks.size
+            val fit = FontMatch.fit(words.map { it.sample }, ::shape)
+            val font = fit?.font ?: if (inks.count { it.heavy } * 2 >= inks.size) "classic" else "clean"
+            val weight = fit?.weight ?: 800
+            val edge = StyleLearner.median(inks.filter { it.outline }.map { it.edge }) ?: 0.0
+            val sample = words.map { it.sample.text }.filter { t -> t.count { it.isLetter() } >= 3 }.maxByOrNull { it.length }
+            val stroke = if (outline && sample != null) CaptionReader.strokeWidth(edge) { s -> edgeRatio(font, weight, sample, s) } ?: 0.12 else 0.0
+            val heights = words.map { it.height }.sorted()
+            val medianH = heights[heights.size / 2].toDouble()
             TextLine(
                 frame = index,
                 centerY = box.exactCenterY().toDouble() / h,
@@ -196,19 +211,28 @@ class RefAnalyzer(private val context: Context) {
                 uppercase = letters.isNotEmpty() && letters.count { it.isUpperCase() } >= letters.length * 0.8,
                 text = main,
                 accent = accent,
-                outline = inks.count { it.outline } * 2 >= inks.size,
+                outline = outline,
                 box = boxColor,
-                font = FontMatch.best(words.map { it.second }, ::shape) ?: if (inks.count { it.heavy } * 2 >= inks.size) "classic" else "clean",
+                font = font,
                 time = time,
                 content = line.text,
+                em = fit?.em?.let { it / w },
+                weight = weight,
+                stroke = stroke,
+                strokeColor = inks.filter { it.outline }.map { CaptionReader.quantise(it.edgeColor) }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: 0xFF000000.toInt(),
+                shadow = if (shadow) CaptionReader.shadowStrength(StyleLearner.median(inks.map { it.edge }) ?: 0.3) else 0.0,
+                wordBox = words.firstNotNullOfOrNull { it.wordBox },
+                bigWord = words.size >= 2 && heights.last() > medianH * 1.25,
+                centerX = box.exactCenterX().toDouble() / w,
             )
         }
+        return CaptionReader.stack(found, w.toDouble() / h)
     }
 
-    /** [text] drawn in [font]: its tight box and how much of it is ink. */
-    private fun shape(font: String, text: String): FontShape? = shapes.getOrPut("$font|$text") {
+    /** [text] drawn in [font] at [weight]: its tight box and how much of it is ink. */
+    private fun shape(font: String, weight: Int, text: String): FontShape? = shapes.getOrPut("$font|$weight|$text") {
         runCatching {
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = painter.typeface(font); textSize = 96f; color = 0xFFFFFFFF.toInt() }
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = painter.typeface(font, weight); textSize = FontMatch.MEASURE_SIZE.toFloat(); color = 0xFFFFFFFF.toInt() }
             val bounds = Rect()
             paint.getTextBounds(text, 0, text.length, bounds)
             if (bounds.width() <= 0 || bounds.height() <= 0) return@runCatching null
@@ -220,6 +244,32 @@ class RefAnalyzer(private val context: Context) {
             FontShape(bounds.width().toDouble(), bounds.height().toDouble(), px.count { (it ushr 24) > 128 }.toDouble() / px.size)
         }.getOrNull()
     }
+
+    /** Dark outline pixels for each fill pixel when [text] is drawn with an outline [stroke] x the letter size thick. */
+    private fun edgeRatio(font: String, weight: Int, text: String, stroke: Double): Double? = runCatching {
+        val size = FontMatch.MEASURE_SIZE.toFloat()
+        val face = painter.typeface(font, weight)
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; textSize = size; color = 0xFFFFFFFF.toInt() }
+        val line = Paint(fill).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeWidth = (size * stroke).toFloat(); color = 0xFF000000.toInt() }
+        val bounds = Rect()
+        fill.getTextBounds(text, 0, text.length, bounds)
+        val pad = (size * stroke).toInt() + 2
+        val bmp = Bitmap.createBitmap(bounds.width() + pad * 2, bounds.height() + pad * 2, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val x = -bounds.left.toFloat() + pad
+        val y = -bounds.top.toFloat() + pad
+        c.drawText(text, x, y, line)
+        c.drawText(text, x, y, fill)
+        val px = IntArray(bmp.width * bmp.height)
+        bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        bmp.recycle()
+        var dark = 0; var light = 0
+        for (p in px) {
+            if ((p ushr 24) < 128) continue
+            if (FrameMath.luminance(p) < 55) dark++ else light++
+        }
+        if (light == 0) null else dark.toDouble() / light
+    }.getOrNull()
 
     private fun pixels(bmp: Bitmap, l: Int, t: Int, r: Int, b: Int): IntArray {
         val left = l.coerceIn(0, bmp.width - 1)
@@ -252,8 +302,8 @@ class RefAnalyzer(private val context: Context) {
     companion object {
         /** Seconds between frames looked at. */
         const val STEP = 1.0 / 3
-        /** Read text on every third frame (once a second). */
-        const val OCR_EVERY = 3
+        /** Read text on every frame, so captions are seen coming in (one word at a time, popping in…). */
+        const val OCR_EVERY = 1
         const val MAX_SECONDS = 120.0
         const val FRAME_W = 540
     }

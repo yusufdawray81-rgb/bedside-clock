@@ -327,7 +327,7 @@ fun CaptionsSheet(
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val groups = remember(plan.words, plan.segments, plan.captions) { Captions.groups(Timeline(plan).words(), CaptionStyles.of(plan.captions).maxWords) }
+    val groups = remember(plan.words, plan.segments, plan.captions) { Captions.groups(Timeline(plan).words(), CaptionStyles.of(plan.captions).maxWords, CaptionStyles.of(plan.captions).lines) }
     var editing by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var y by remember { mutableStateOf(plan.captions?.y ?: 0.66) }
     ModalBottomSheet(

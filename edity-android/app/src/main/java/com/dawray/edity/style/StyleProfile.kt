@@ -151,7 +151,7 @@ data class StyleProfile(
     companion object {
         const val ID = "mine"
         /** Bump when the measurements change, so reference videos are studied again. */
-        const val STATS_VERSION = 2
+        const val STATS_VERSION = 3
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
         fun fromJson(text: String): StyleProfile = json.decodeFromString(serializer(), text)
         fun statsFromJson(text: String): RefStats = json.decodeFromString(RefStats.serializer(), text)

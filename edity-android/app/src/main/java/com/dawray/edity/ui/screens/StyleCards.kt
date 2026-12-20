@@ -3,6 +3,7 @@ package com.dawray.edity.ui.screens
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -81,11 +84,11 @@ fun StyleCard(refsVersion: Int, modifier: Modifier = Modifier) {
         } else {
             Text(p.feel, style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.height(12.dp))
-            p.caption?.let { CaptionSample(it) }
+            p.caption?.let { CaptionSample(it, p.captionY) }
             Fact("Mood", p.mood.ifBlank { "steady" })
             Fact("Cuts", "every ${fmt(p.introShot)} s at the start, ${fmt(p.middleShot)} s in the middle, ${fmt(p.outroShot)} s at the end")
             Fact("Zooms", if (p.zoomsPerMinute < 0.5) "none" else "${fmt(p.zoomsPerMinute)} a minute, ${((p.zoomScale - 1) * 100).roundToInt()}% in")
-            Fact("Captions", p.caption?.let { "${StyleLearner.fontName(it.font)}, ${it.maxWords} word${if (it.maxWords == 1) "" else "s"} at a time${if (it.uppercase) ", capitals" else ""}" } ?: "none")
+            Fact("Captions", p.caption?.let { captionFacts(it) } ?: "none")
             Fact(
                 "Pictures",
                 if (p.pictures.perMinute < 0.5) "none" else
@@ -219,22 +222,40 @@ private fun Fact(label: String, value: String) {
     }
 }
 
-/** A tiny caption in the learned look. */
+/**
+ * The learned captions, drawn by the same painter as the preview and export
+ * (font, weight, outline, shadow, highlight and how they come in), on a
+ * small phone-shaped frame, playing on a loop.
+ */
 @Composable
-private fun CaptionSample(look: com.dawray.edity.plan.CaptionLook) {
-    val style = CaptionStyles.from(look)
-    val words = listOf("This", "is", "you").let { if (look.uppercase) it.map(String::uppercase) else it }
-    Row(
+private fun CaptionSample(look: com.dawray.edity.plan.CaptionLook, y: Double) {
+    val context = LocalContext.current
+    val painter = remember(look, y) {
+        val said = listOf("This", "is", "how", "your", "captions", "look", "every", "time")
+        val words = said.mapIndexed { i, w -> com.dawray.edity.plan.Word("s", 0.1 + i * 0.32, 0.28, w) }
+        val plan = com.dawray.edity.plan.EditPlan(
+            sources = listOf(com.dawray.edity.plan.Source("s", "", 3.0)),
+            segments = listOf(com.dawray.edity.plan.Segment("s", 0.0, 3.0)),
+            words = words,
+            captions = com.dawray.edity.plan.Captions(look = look, y = y),
+        )
+        com.dawray.edity.render.OverlayPainter(context, plan)
+    }
+    val loop = androidx.compose.animation.core.rememberInfiniteTransition(label = "caption")
+    val t by loop.animateFloat(
+        0f, 2.8f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(2800, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "t",
+    )
+    androidx.compose.foundation.Canvas(
         Modifier
-            .padding(bottom = 8.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(style.box?.let { Color(it) } ?: Color(0xFF3A4150))
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(bottom = 12.dp)
+            .width(140.dp)
+            .height(249.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF5A6B80), Color(0xFF2A3140)))),
     ) {
-        words.forEachIndexed { i, w ->
-            Text(w, color = Color(if (i == 1) style.active else style.text), fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
-        }
+        drawIntoCanvas { c -> painter.draw(c.nativeCanvas, t.toDouble(), size.width.toInt(), size.height.toInt()) }
     }
 }
 
@@ -248,6 +269,30 @@ private fun Progress(progress: Float, line: String) {
         trackColor = EdityColors.Line,
         modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
     )
+}
+
+/** The caption look in plain words: font, weight, colours, outline or shadow, how many words, how they come in. */
+private fun captionFacts(c: com.dawray.edity.plan.CaptionLook): String {
+    val parts = mutableListOf("${StyleLearner.fontName(c.font)} ${com.dawray.edity.style.FontMatch.weightName(c.weight)}")
+    parts += StyleLearner.colourName(c.text) + when (c.highlight) {
+        "color" -> if (c.active != c.text) ", said word ${StyleLearner.colourName(c.active)}" else ""
+        "box" -> ", ${StyleLearner.colourName(c.activeBox ?: c.active)} box on the said word"
+        "scale" -> ", said word bigger"
+        else -> ""
+    }
+    if (c.outline && c.stroke > 0) parts += "${StyleLearner.colourName(c.strokeColor)} outline"
+    else if (c.shadow > 0.15) parts += "soft shadow"
+    if (c.box != null) parts += "on a ${StyleLearner.colourName(c.box)} box"
+    parts += "${c.maxWords} word${if (c.maxWords == 1) "" else "s"}${if (c.lines >= 2) " on 2 lines" else ""}"
+    if (c.uppercase) parts += "capitals"
+    parts += when (c.animation) {
+        "word" -> "one word at a time"
+        "pop" -> "pop in"
+        "fade" -> "fade in"
+        "slide" -> "slide up"
+        else -> "no animation"
+    }
+    return parts.joinToString(", ")
 }
 
 private fun fmt(x: Double) = if (x >= 10) x.roundToInt().toString() else "%.1f".format(x)

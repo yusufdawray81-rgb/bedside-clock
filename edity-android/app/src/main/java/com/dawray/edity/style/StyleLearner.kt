@@ -104,7 +104,16 @@ object StyleLearner {
             uppercase = looks.count { it.uppercase } * 2 > looks.size,
             size = round(median(looks.map { it.size })!!),
             font = mode(looks.map { it.font }),
-            maxWords = median(looks.map { it.maxWords.toDouble() })!!.roundToInt().coerceIn(1, 6),
+            maxWords = median(looks.map { it.maxWords.toDouble() })!!.roundToInt().coerceIn(1, 8),
+            weight = median(looks.map { it.weight.toDouble() })!!.roundToInt(),
+            stroke = round(median(looks.map { it.stroke })!!),
+            strokeColor = mode(looks.map { it.strokeColor }),
+            shadow = round(median(looks.map { it.shadow })!!),
+            lines = mode(looks.map { it.lines }),
+            animation = mode(looks.map { it.animation }),
+            highlight = mode(looks.map { it.highlight }),
+            activeBox = mode(looks.map { it.activeBox }),
+            letterSpacing = round(median(looks.map { it.letterSpacing })!!),
         )
     }
 
@@ -134,7 +143,9 @@ object StyleLearner {
         }
         parts += p.caption?.let { c ->
             val colour = colourName(c.text) + if (c.active != c.text) " and ${colourName(c.active)}" else ""
-            "${if (c.uppercase) "capital " else ""}$colour captions in ${fontName(c.font)}"
+            "${if (c.uppercase) "capital " else ""}$colour captions in ${fontName(c.font)} ${FontMatch.weightName(c.weight)}" +
+                (if (c.outline && c.stroke > 0) " with an outline" else if (c.shadow > 0.15) " with a shadow" else "") +
+                (if (c.animation == "word") ", one word at a time" else "")
         } ?: "no captions"
         parts += when {
             p.pictures.perMinute < 0.5 -> "no pictures"

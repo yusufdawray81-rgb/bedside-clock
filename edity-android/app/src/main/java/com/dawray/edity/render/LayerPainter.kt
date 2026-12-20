@@ -75,6 +75,20 @@ class LayerPainter(private val context: Context, private val dir: File?) {
         }
     }
 
+    /**
+     * [font] at a weight (100..900). Variable fonts (Montserrat, Inter) are
+     * drawn at that exact weight; other fonts keep their own.
+     */
+    fun typeface(font: String, weight: Int): Typeface {
+        if (font !in com.dawray.edity.style.FontMatch.variable || Build.VERSION.SDK_INT < 26) return typeface(font)
+        val w = (weight / 100 * 100).coerceIn(100, 900)
+        return typefaces.getOrPut("$font@$w") {
+            runCatching {
+                Typeface.Builder(context.assets, "fonts/$font.ttf").setFontVariationSettings("'wght' $w").build()
+            }.getOrNull() ?: typeface(font)
+        }
+    }
+
     private fun picture(file: String): Bitmap? = pictures.getOrPut(file) {
         dir?.let { d -> File(d, file).takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.path) } }
     }
