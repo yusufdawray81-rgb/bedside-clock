@@ -67,9 +67,13 @@ class EditJob(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<EditState> = _state
     private var job: Job? = null
 
+    /** The owner's answers to the quick questions, for the edit that's running. */
+    private var answers = com.dawray.edity.style.EditAnswers()
+
     /** [kind] null works out whether it's talking to camera, a voiceover or a montage. */
-    fun start(clips: List<String>, styleId: String, kind: Kind? = null) {
+    fun start(clips: List<String>, styleId: String, kind: Kind? = null, answers: com.dawray.edity.style.EditAnswers = com.dawray.edity.style.EditAnswers()) {
         if (job?.isActive == true) return
+        this.answers = answers
         job = viewModelScope.launch {
             _state.value = try {
                 EditState.Done(withContext(Dispatchers.Default) { run(clips, styleId, kind) })
@@ -88,8 +92,9 @@ class EditJob(app: Application) : AndroidViewModel(app) {
     }
 
     /** Finds the best [count] short clips in one long video and edits each one in your style. */
-    fun startClips(video: String, count: Int = 3) {
+    fun startClips(video: String, count: Int = 3, answers: com.dawray.edity.style.EditAnswers = com.dawray.edity.style.EditAnswers()) {
         if (job?.isActive == true) return
+        this.answers = answers
         job = viewModelScope.launch {
             _state.value = try {
                 withContext(Dispatchers.Default) { runClips(video, count) }
@@ -137,7 +142,8 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         } else {
             null
         }
-        val profile: StyleProfile? = (learnedNow ?: styles.load())?.takeIf { it.learned }
+        // The quick answers nudge the style for this edit only.
+        val profile: StyleProfile? = (learnedNow ?: styles.load())?.takeIf { it.learned }?.let(answers::apply)
 
         report(Step.Merge, base)
         val sources = clips.mapIndexed { i, uri -> Source("c${i + 1}", uri, durationOf(Uri.parse(uri))) }
@@ -200,7 +206,7 @@ class EditJob(app: Application) : AndroidViewModel(app) {
                 return finish(prep, cut, styleId, 0.84f, 0.98f, kind = kind, track = track)
             }
             report(Step.Cut, 0.8f)
-            val cut = CleanCut.plan(cutStyle, prep.sources, prep.words, CleanCut.Settings(maxSilence = prep.profile?.maxSilence ?: 0.4))
+            val cut = CleanCut.plan(cutStyle, prep.sources, prep.words, CleanCut.Settings(maxSilence = answers.silence(prep.profile?.maxSilence ?: 0.4)))
             // Clips with no talking are b-roll: keep their best few seconds, not the whole thing.
             val trimmed = cut.copy(segments = MontageCut.trimBroll(cut.segments, prep.sources, VideoKind.silentSources(prep.sources, cut.words)))
             return finish(prep, trimmed, styleId, 0.82f, 0.98f, kind = kind)
@@ -230,7 +236,7 @@ class EditJob(app: Application) : AndroidViewModel(app) {
                     if (prep.profile != null) StyleProfile.ID else presetDefault,
                     prep.sources,
                     inside,
-                    CleanCut.Settings(maxSilence = prep.profile?.maxSilence ?: 0.4),
+                    CleanCut.Settings(maxSilence = answers.silence(prep.profile?.maxSilence ?: 0.4)),
                 )
                 val name = "Clip ${i + 1}: " + clip.opening.split(" ").take(6).joinToString(" ").trimEnd(',', '.', '?', '!')
                 ids += finish(prep, cut.copy(name = name), presetDefault, from, to, quiet = true, kind = kind)
@@ -272,7 +278,7 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         } else {
             null
         }
-        val style = profile?.preset() ?: presetById(styleId)
+        val style = profile?.preset() ?: answers.apply(presetById(styleId))
         // Wide footage in a vertical video: keep the speaker in the middle of the crop.
         val face = faces[sources.first().id]
         val reframe = if (talking && sources.size == 1 && style.aspect == "9:16" && face != null) {
@@ -291,6 +297,12 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         if (profile != null) {
             val anchor = if (!talking) null else if (reframe != null) eyes else face?.let { it.eyeX to it.eyeY }
             looked = StyleApply.apply(looked, profile, anchor)
+        } else if (!answers.isDefault) {
+            // No learned style yet: the answers still change caption size and the title.
+            looked = looked.copy(
+                captions = looked.captions?.let { c -> c.copy(look = answers.caption(c.look ?: com.dawray.edity.look.CaptionStyles.toLook(com.dawray.edity.look.CaptionStyles.byId(c.preset)))) },
+                hook = if (answers.title == -1) null else looked.hook,
+            )
         }
         // A montage is all pictures and beat: no title or punch-ins.
         if (montage) looked = looked.copy(hook = null, zooms = emptyList())
@@ -318,6 +330,7 @@ class EditJob(app: Application) : AndroidViewModel(app) {
                 music = montage || (profile?.music ?: true),
                 picker = picker,
                 pictureStyle = profile?.pictures,
+                sfxStyle = profile?.sfx,
                 cutaways = kind.kind == Kind.Voiceover,
                 picked = track,
             )

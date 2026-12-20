@@ -51,10 +51,29 @@ import kotlinx.coroutines.withContext
 
 /** AI editing tab: your reference videos, what Edi learned from them, and one button that edits your clips. */
 @Composable
-fun AiEditingScreen(onEditClips: (List<String>, Kind?) -> Unit, onFindClips: (String) -> Unit, bottomPadding: Dp) {
+fun AiEditingScreen(
+    onEditClips: (List<String>, Kind?, com.dawray.edity.style.EditAnswers) -> Unit,
+    onFindClips: (String, com.dawray.edity.style.EditAnswers) -> Unit,
+    bottomPadding: Dp,
+) {
     var kind by remember { mutableStateOf<Kind?>(null) }
-    val pick = rememberVideoPicker { uris -> onEditClips(uris.map { it.toString() }, kind) }
-    val pickLong = rememberVideoPicker { uris -> uris.firstOrNull()?.let { onFindClips(it.toString()) } }
+    // Picked clips wait here while the quick questions are answered.
+    var pendingClips by remember { mutableStateOf<List<String>?>(null) }
+    var pendingLong by remember { mutableStateOf<String?>(null) }
+    val pick = rememberVideoPicker { uris -> if (uris.isNotEmpty()) pendingClips = uris.map { it.toString() } }
+    val pickLong = rememberVideoPicker { uris -> uris.firstOrNull()?.let { pendingLong = it.toString() } }
+    pendingClips?.let { clips ->
+        QuickQuestions(clips.size, onCancel = { pendingClips = null }) { answers ->
+            pendingClips = null
+            onEditClips(clips, kind, answers)
+        }
+    }
+    pendingLong?.let { video ->
+        QuickQuestions(1, onCancel = { pendingLong = null }) { answers ->
+            pendingLong = null
+            onFindClips(video, answers)
+        }
+    }
     var refsVersion by remember { mutableStateOf(0) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = bottomPadding + 16.dp),
@@ -85,7 +104,7 @@ fun AiEditingScreen(onEditClips: (List<String>, Kind?) -> Unit, onFindClips: (St
             modifier = Modifier.padding(start = 20.dp, top = 24.dp),
         )
         Text(
-            "Videos whose editing you love. I study their captions, cuts, zooms, music and colour, all on your phone.",
+            "Videos whose editing you love. I study exactly how they are made: the captions (font, size, colour, outline, animation), cuts, zooms, transitions, pictures, pop-up words, sound effects and colour. Not the music. All on your phone.",
             style = MaterialTheme.typography.bodyMedium,
             color = EdityColors.Muted,
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),

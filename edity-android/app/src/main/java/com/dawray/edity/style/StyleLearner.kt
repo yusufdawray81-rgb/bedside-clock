@@ -56,6 +56,10 @@ object StyleLearner {
             title = title,
             ending = ending,
             pictures = pictures(stats),
+            transitions = transitions(stats),
+            popups = popups(stats),
+            sfx = sfx(stats),
+            looks = looks(stats),
             grade = grade(
                 median(stats.map { it.saturation })!!,
                 median(stats.map { it.brightness })!!,
@@ -63,7 +67,10 @@ object StyleLearner {
             ),
         )
         val withMood = profile.copy(mood = mood(profile, median(stats.map { it.brightness })!!, median(stats.map { it.saturation })!!))
-        return withMood.copy(feel = describe(withMood))
+        return withMood.copy(
+            feel = describe(withMood),
+            captionPreset = withMood.caption?.let { com.dawray.edity.presets.PresetLibrary.nearestCaption(it).id },
+        )
     }
 
     /** How pictures are used across the references. */
@@ -80,6 +87,58 @@ object StyleLearner {
             inIntro = inIntro >= events.size * 0.2,
             labels = events.flatMap { it.labels }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(5).map { it.key },
         )
+    }
+
+    /** How the references go from shot to shot: the share of cuts that use each transition. */
+    fun transitions(stats: List<RefStats>): TransitionStyle {
+        val seen = stats.flatMap { it.transitions }
+        if (seen.isEmpty()) return TransitionStyle()
+        val fancy = seen.filter { it.kind != "cut" }
+        return TransitionStyle(
+            // Kinds as the preset library names them, so each can be drawn.
+            share = fancy.groupingBy { com.dawray.edity.presets.PresetLibrary.nearestTransition(it.kind).id }.eachCount()
+                .filterKeys { it != "cut" }.mapValues { round(it.value.toDouble() / seen.size) },
+            seconds = round((median(fancy.map { it.d }) ?: 0.3).coerceIn(0.15, 0.8)),
+        )
+    }
+
+    /** Film looks (vignette, letterbox) that most references have. */
+    fun looks(stats: List<RefStats>): List<String> =
+        stats.flatMap { it.looks }.groupingBy { it }.eachCount().filter { it.value * 2 > stats.size }.keys.sorted()
+
+    /** Key words popping up mid-video: how often, how they look, where. */
+    fun popups(stats: List<RefStats>): PopupStyle {
+        val events = stats.flatMap { it.popups }
+        if (events.isEmpty()) return PopupStyle()
+        val perMinute = median(stats.map { it.popups.size / (it.duration / 60.0).coerceAtLeast(0.1) })!!
+        return PopupStyle(
+            perMinute = round(perMinute.coerceIn(0.0, 20.0)),
+            look = captionLook(events.map { it.look }),
+            y = round(median(events.map { it.y })!!),
+            seconds = round(median(events.map { it.d })!!.coerceIn(0.5, 4.0)),
+        )
+    }
+
+    /**
+     * Sound effects: for each kind of moment, the share that gets one and the
+     * sound used most. Only from references whose sound could be read.
+     */
+    fun sfx(stats: List<RefStats>): SfxStyle {
+        val heard = stats.filter { it.heard }
+        if (heard.isEmpty()) return SfxStyle()
+        val counts = mutableMapOf<String, Int>()
+        heard.forEach { s ->
+            val fancy = s.transitions.filter { it.kind != "cut" }.map { it.t }.toSet()
+            counts.merge("cut", s.cuts.count { it !in fancy }, Int::plus)
+            counts.merge("transition", fancy.size, Int::plus)
+            counts.merge("zoom", s.zooms.size, Int::plus)
+            counts.merge("picture", s.pictures.size, Int::plus)
+            counts.merge("popup", s.popups.size, Int::plus)
+        }
+        val events = heard.flatMap { it.sfx }
+        val rate = counts.filter { it.value >= 2 }.mapValues { (on, n) -> round((events.count { it.on == on }.toDouble() / n).coerceIn(0.0, 1.0)) }
+        val sound = events.groupBy { it.on }.mapValues { (_, es) -> es.groupingBy { it.sound }.eachCount().maxByOrNull { it.value }!!.key }
+        return SfxStyle(learned = true, rate = rate, sound = sound)
     }
 
     /** The overall feel in a word or two, from pace, zooms and colour. */
@@ -104,7 +163,16 @@ object StyleLearner {
             uppercase = looks.count { it.uppercase } * 2 > looks.size,
             size = round(median(looks.map { it.size })!!),
             font = mode(looks.map { it.font }),
-            maxWords = median(looks.map { it.maxWords.toDouble() })!!.roundToInt().coerceIn(1, 6),
+            maxWords = median(looks.map { it.maxWords.toDouble() })!!.roundToInt().coerceIn(1, 8),
+            weight = median(looks.map { it.weight.toDouble() })!!.roundToInt(),
+            stroke = round(median(looks.map { it.stroke })!!),
+            strokeColor = mode(looks.map { it.strokeColor }),
+            shadow = round(median(looks.map { it.shadow })!!),
+            lines = mode(looks.map { it.lines }),
+            animation = mode(looks.map { it.animation }),
+            highlight = mode(looks.map { it.highlight }),
+            activeBox = mode(looks.map { it.activeBox }),
+            letterSpacing = round(median(looks.map { it.letterSpacing })!!),
         )
     }
 
@@ -134,13 +202,19 @@ object StyleLearner {
         }
         parts += p.caption?.let { c ->
             val colour = colourName(c.text) + if (c.active != c.text) " and ${colourName(c.active)}" else ""
-            "${if (c.uppercase) "capital " else ""}$colour captions in ${fontName(c.font)}"
+            "${if (c.uppercase) "capital " else ""}$colour captions in ${fontName(c.font)} ${FontMatch.weightName(c.weight)}" +
+                (if (c.outline && c.stroke > 0) " with an outline" else if (c.shadow > 0.15) " with a shadow" else "") +
+                (if (c.animation == "word") ", one word at a time" else "")
         } ?: "no captions"
         parts += when {
             p.pictures.perMinute < 0.5 -> "no pictures"
             p.pictures.full -> "full-screen pictures"
             else -> "picture cards"
         }
+        p.transitions.share.maxByOrNull { it.value }?.takeIf { it.value >= 0.1 }?.let { parts += "${it.key.replace('_', ' ')} transitions" }
+        if (p.popups.perMinute >= 0.5) parts += "key words pop up"
+        p.looks.forEach { parts += it.replace('_', ' ') }
+        if (p.sfx.learned) parts += if (p.sfx.rate.values.any { it >= 0.3 }) "sound effects on ${p.sfx.rate.filter { it.value >= 0.3 }.keys.joinToString(" and ") { it + "s" }}" else "hardly any sound effects"
         if (p.title != null) parts += "opens with a title"
         p.ending?.let { parts += "ends with \"${it.text}\"" }
         return parts.joinToString(", ") + "."
@@ -183,6 +257,19 @@ object StyleLearner {
         if (after.overlays.size != before.overlays.size) {
             notes += if (after.overlays.size < before.overlays.size) "removed stock photos" else "added stock photos"
             p = p.copy(pictures = p.pictures.copy(perMinute = round(towards(p.pictures.perMinute, after.overlays.size / minutes))))
+        }
+
+        // Transitions and pop-up words the owner took out (or added).
+        if (after.transitions.size != before.transitions.size && before.transitions.isNotEmpty()) {
+            val keep = after.transitions.size.toDouble() / before.transitions.size
+            p = p.copy(transitions = p.transitions.copy(share = p.transitions.share.mapValues { round(towards(it.value, it.value * keep)) }))
+            notes += if (keep < 1) "removed transitions" else "added transitions"
+        }
+        val popsBefore = before.layers.count { it.id.startsWith("popup") }
+        val popsAfter = after.layers.count { it.id.startsWith("popup") }
+        if (popsBefore > 0 && popsAfter != popsBefore) {
+            p = p.copy(popups = p.popups.copy(perMinute = round(towards(p.popups.perMinute, popsAfter / minutes))))
+            notes += if (popsAfter < popsBefore) "removed pop-up words" else "added pop-up words"
         }
 
         // Cut tighter or looser.

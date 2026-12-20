@@ -143,3 +143,10 @@ The owner asked to study Cobble (cobble.video, an iPhone AI editor) and bring ov
 - **Transitions sit on cuts in output time** (`plan.transitions`, model shared with the reference learner) and move the whole frame; flashes/dips/glitch bars draw over everything. Each transition adds its own sound, kept in step when transitions change (`AutoPresets.withTransitions`).
 - **AI edits:** with no learned style, Edi adds transitions to the real cuts between shots (not every jump cut) at a pace that fits the style's energy. A learned style brings its own.
 - **No yellow captions.** All library caption styles are white by default; a few have a non-yellow highlight you can pick.
+
+## Copying reference edits exactly (Dec 2026)
+- Captions are read on every frame (3 a second). The font and weight are matched by drawing the words read in every font of the preset library (Montserrat at 500 to 900) and comparing shape and ink; the matched drawing also gives the true letter size. Outline thickness is matched the same way (dark-edge-to-fill ratio), a shadow is told apart from an outline by sitting below the letters, two-line captions are stacked, and frames in a row show how captions come in (one word at a time, pop, slide or nothing) and how the said word stands out (colour, box, bigger). White by default; a highlight colour only when the references show one.
+- Transitions are read from ~10 frames around each cut (flash, dip to black, whip, zoom, dissolve, plain cut) and stored as preset-library ids; AI edits use them on the same share of cuts.
+- Pop-up words (text mid-video that isn't captions, title, ending or a watermark) and sound effects (bursts of high sound on cuts, zooms, pictures and pop-ups, sorted into whoosh / swipe / pop by length) are learned per moment type. Music is still not learned.
+- Speed ramps are not learned yet: the timeline has no speed per segment.
+- Before an AI edit, five quick questions (energy, how tight, pictures and pop-ups, caption size, title) nudge the learned style for that edit only; "Like my style" changes nothing.

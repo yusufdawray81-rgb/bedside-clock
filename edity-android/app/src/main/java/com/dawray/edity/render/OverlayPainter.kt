@@ -32,9 +32,9 @@ class OverlayPainter(
     private val layerPainter: LayerPainter = LayerPainter(context, dir),
 ) {
     private val captionStyle = CaptionStyles.of(plan.captions)
-    private val groups = if (plan.captions == null) emptyList() else Captions.groups(Timeline(plan).words(), captionStyle.maxWords)
+    private val groups = if (plan.captions == null) emptyList() else Captions.groups(Timeline(plan).words(), captionStyle.maxWords, captionStyle.lines)
     private val captionsY = plan.captions?.y ?: 0.66
-    private val captionFont: Typeface = layerPainter.typeface(captionStyle.font)
+    private val captionFont: Typeface = layerPainter.typeface(captionStyle.font, captionStyle.weight)
     private val hook = plan.hook
 
     private val typeface: Typeface = run {
@@ -110,50 +110,134 @@ class OverlayPainter(
         val maxWidth = width * (Layout.SAFE.right - Layout.SAFE.left).toFloat()
         fill.typeface = captionFont
         stroke.typeface = captionFont
-        fill.textSize = size
+        fill.letterSpacing = style.letterSpacing
+        stroke.letterSpacing = style.letterSpacing
         val texts = g.words.map { if (style.uppercase) it.text.uppercase() else it.text }
-        var widths = texts.map { fill.measureText(it) }
-        val space = fill.measureText(" ")
-        var total = widths.sum() + space * (g.words.size - 1)
-        // Shrink long groups so they stay inside the safe zone.
-        val fit = if (total > maxWidth) maxWidth / total else 1f
-        fill.textSize = size * fit
-        stroke.textSize = size * fit
-        stroke.strokeWidth = size * fit * 0.16f
-        widths = texts.map { fill.measureText(it) }
-        total = widths.sum() + fill.measureText(" ") * (g.words.size - 1)
 
-        // Pop in: grow from 85% to 100% over the first 120 ms.
-        val pop = Zooms.easeOutCubic((t - g.start) / POP_TIME)
-        val scale = (0.85 + 0.15 * pop).toFloat()
+        // Lay the words out on one line, or two when the style wraps; shrink if it still doesn't fit.
+        fun layout(textSize: Float): Pair<List<List<Int>>, Float> {
+            fill.textSize = textSize
+            val widths = texts.map { fill.measureText(it) }
+            val space = fill.measureText(" ")
+            val total = widths.sum() + space * (texts.size - 1)
+            val rows = if (style.lines >= 2 && texts.size >= 2 && total > maxWidth * 0.62f) {
+                // Split where the two lines come out most even.
+                val split = (1 until texts.size).minByOrNull { k ->
+                    val a = widths.take(k).sum() + space * (k - 1)
+                    val b = widths.drop(k).sum() + space * (texts.size - k - 1)
+                    kotlin.math.abs(a - b)
+                }!!
+                listOf((0 until split).toList(), (split until texts.size).toList())
+            } else {
+                listOf(texts.indices.toList())
+            }
+            val widest = rows.maxOf { r -> r.sumOf { widths[it].toDouble() }.toFloat() + space * (r.size - 1) }
+            return rows to widest
+        }
+        var (rows, widest) = layout(size)
+        val fit = if (widest > maxWidth) maxWidth / widest else 1f
+        if (fit < 1f) layout(size * fit).also { rows = it.first; widest = it.second }
+        val textSize = size * fit
+        fill.textSize = textSize
+        stroke.textSize = textSize
+        stroke.strokeWidth = textSize * style.stroke
+        stroke.color = style.strokeColor
+        val widths = texts.map { fill.measureText(it) }
+        val space = fill.measureText(" ")
+
+        // How the caption comes in.
+        val local = (t - g.start) / POP_TIME
+        val anim = Zooms.easeOutCubic(local)
+        var scale = 1f
+        var alpha = 1f
+        var dy = 0f
+        when (style.animation) {
+            "pop" -> scale = (0.8 + 0.2 * backOut(local.coerceIn(0.0, 1.0))).toFloat()
+            "fade" -> alpha = anim.toFloat()
+            "slide" -> { dy = (1 - anim).toFloat() * textSize * 0.6f; alpha = anim.toFloat() }
+        }
         // While a photo shows, captions move to the spot planned for it.
-        val cy = ((activeOverlay(t)?.captionY ?: captionsY) * height).toFloat()
+        val cy = ((activeOverlay(t)?.captionY ?: captionsY) * height).toFloat() + dy
+        val lineH = textSize * 1.12f
+        val firstBaseline = cy - lineH * (rows.size - 1) / 2f + textSize * 0.35f
+        val active = g.activeIndex(t)
+        val shown = if (style.animation == "word") active else texts.size - 1
+
         canvas.save()
         canvas.scale(scale, scale, width / 2f, cy)
-        var x = (width - total) / 2f
-        val baseline = cy + fill.textSize * 0.35f
-        val active = g.activeIndex(t)
         style.box?.let { color ->
-            val padX = fill.textSize * 0.45f
-            val padY = fill.textSize * 0.3f
+            val padX = textSize * 0.45f
+            val padY = textSize * 0.3f
             box.color = color
+            box.alpha = (android.graphics.Color.alpha(color) * alpha).toInt()
+            val left = (width - widest) / 2f
             canvas.drawRoundRect(
-                RectF(x - padX, cy - fill.textSize * 0.62f - padY, x + total + padX, cy + fill.textSize * 0.55f + padY),
-                fill.textSize * 0.3f, fill.textSize * 0.3f, box,
+                RectF(left - padX, firstBaseline - textSize * 0.97f - padY, left + widest + padX, firstBaseline + lineH * (rows.size - 1) + textSize * 0.2f + padY),
+                textSize * 0.3f, textSize * 0.3f, box,
             )
             box.color = GOLDEN
         }
-        texts.forEachIndexed { i, w ->
-            if (style.outline) canvas.drawText(w, x, baseline, stroke)
-            else if (style.box == null) fill.setShadowLayer(fill.textSize * 0.12f, 0f, fill.textSize * 0.05f, 0x99000000.toInt())
-            fill.color = if (i == active) style.active else style.text
-            canvas.drawText(w, x, baseline, fill)
+        // Where each word sits.
+        val xs = FloatArray(texts.size)
+        val ys = FloatArray(texts.size)
+        rows.forEachIndexed { r, row ->
+            val rowW = row.sumOf { widths[it].toDouble() }.toFloat() + space * (row.size - 1)
+            var x = (width - rowW) / 2f
+            row.forEach { i -> xs[i] = x; ys[i] = firstBaseline + lineH * r; x += widths[i] + space }
+        }
+        val a = (255 * alpha).toInt().coerceIn(0, 255)
+        val shadowOn = style.shadow > 0.01f && style.box == null
+        fun shadowOn(p: Paint) {
+            if (shadowOn) p.setShadowLayer(textSize * (0.05f + 0.1f * style.shadow), 0f, textSize * 0.06f * style.shadow, android.graphics.Color.argb((a * (0.35f + 0.55f * style.shadow)).toInt(), 0, 0, 0))
+        }
+        // The word being said: a box behind it, or bigger.
+        fun wordScale(i: Int) = if (style.highlight == "scale" && i == active) 1.15f else 1f
+        if (style.highlight == "box" && active <= shown) {
+            box.color = style.activeBox ?: style.active
+            box.alpha = (android.graphics.Color.alpha(box.color) * alpha).toInt()
+            val pad = textSize * 0.14f
+            canvas.drawRoundRect(
+                RectF(xs[active] - pad, ys[active] - textSize * 0.8f, xs[active] + widths[active] + pad, ys[active] + textSize * 0.18f),
+                textSize * 0.16f, textSize * 0.16f, box,
+            )
+            box.color = GOLDEN
+        }
+        // Outlines first, so no outline covers the next word's letters.
+        if (style.outline && style.stroke > 0f) {
+            stroke.alpha = a
+            shadowOn(stroke)
+            for (i in 0..shown) drawWord(canvas, texts[i], xs[i], ys[i], widths[i], wordScale(i), stroke)
+            stroke.clearShadowLayer()
+        }
+        for (i in 0..shown) {
+            fill.color = if (i == active && style.highlight == "color") style.active else style.text
+            fill.alpha = a
+            if (!(style.outline && style.stroke > 0f)) shadowOn(fill)
+            drawWord(canvas, texts[i], xs[i], ys[i], widths[i], wordScale(i), fill)
             fill.clearShadowLayer()
-            x += widths[i] + fill.measureText(" ")
         }
         fill.typeface = typeface
         stroke.typeface = typeface
+        fill.letterSpacing = 0f
+        stroke.letterSpacing = 0f
+        fill.alpha = 255
+        stroke.color = BLACK
         canvas.restore()
+    }
+
+    private fun drawWord(canvas: Canvas, text: String, x: Float, y: Float, w: Float, scale: Float, paint: Paint) {
+        if (scale == 1f) { canvas.drawText(text, x, y, paint); return }
+        canvas.save()
+        canvas.scale(scale, scale, x + w / 2f, y - paint.textSize * 0.35f)
+        canvas.drawText(text, x, y, paint)
+        canvas.restore()
+    }
+
+    /** Ease out with a little overshoot (a pop). */
+    private fun backOut(x: Double): Double {
+        val c = 1.70158
+        val p = x - 1
+        return 1 + (c + 1) * p * p * p + c * p * p
     }
 
     private fun drawPhoto(canvas: Canvas, t: Double, width: Int, height: Int) {
@@ -203,7 +287,7 @@ class OverlayPainter(
     }
 
     private val hookStyle = hook?.look?.let(CaptionStyles::from)
-    private val hookFont: Typeface = hookStyle?.let { layerPainter.typeface(it.font) } ?: typeface
+    private val hookFont: Typeface = hookStyle?.let { layerPainter.typeface(it.font, it.weight) } ?: typeface
 
     private fun drawHook(canvas: Canvas, t: Double, width: Int, height: Int) {
         val h = hook ?: return
@@ -235,13 +319,14 @@ class OverlayPainter(
             box.color = GOLDEN
         }
         stroke.textSize = fill.textSize
-        stroke.strokeWidth = fill.textSize * 0.16f
+        stroke.strokeWidth = fill.textSize * (style?.stroke ?: 0.16f)
+        stroke.color = style?.strokeColor ?: BLACK
         fill.color = style?.text ?: WHITE
         lines.forEachIndexed { i, line ->
             val lw = fill.measureText(line)
             val x = (width - lw) / 2f
             val y = top + padY + lineH * (i + 1) - lineH * 0.25f
-            if (style != null && style.outline && style.box == null) canvas.drawText(line, x, y, stroke)
+            if (style != null && style.outline && style.stroke > 0f && style.box == null) canvas.drawText(line, x, y, stroke)
             else if (boxColor == null) fill.setShadowLayer(fill.textSize * 0.12f, 0f, fill.textSize * 0.05f, 0x99000000.toInt())
             canvas.drawText(line, x, y, fill)
             fill.clearShadowLayer()
@@ -273,7 +358,7 @@ class OverlayPainter(
     }
 
     companion object {
-        const val POP_TIME = 0.12
+        const val POP_TIME = 0.15
         const val PHOTO_POP = 0.15
         const val WHITE = 0xFFFFFFFF.toInt()
         const val BLACK = 0xFF000000.toInt()
