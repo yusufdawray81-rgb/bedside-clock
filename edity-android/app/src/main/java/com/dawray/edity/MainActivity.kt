@@ -89,13 +89,13 @@ class MainActivity : ComponentActivity() {
                         MainScreen(
                             store = store,
                             onOpenProject = { id -> nav.navigate("editor/$id") },
-                            onAiEdit = { clips, kind ->
+                            onAiEdit = { clips, kind, answers ->
                                 // The style learned from the reference videos wins over the preset when there is one.
-                                editJob.start(clips, StylePresets.first().id, kind)
+                                editJob.start(clips, StylePresets.first().id, kind, answers)
                                 nav.navigate("ai-run")
                             },
-                            onFindClips = { video ->
-                                editJob.startClips(video)
+                            onFindClips = { video, answers ->
+                                editJob.startClips(video, answers = answers)
                                 nav.navigate("ai-run")
                             },
                             onSettings = { nav.navigate("settings") },

@@ -51,8 +51,8 @@ enum class Tab(val label: String, val icon: ImageVector) {
 fun MainScreen(
     store: SettingsStore,
     onOpenProject: (String) -> Unit,
-    onAiEdit: (List<String>, com.dawray.edity.plan.Kind?) -> Unit,
-    onFindClips: (String) -> Unit,
+    onAiEdit: (List<String>, com.dawray.edity.plan.Kind?, com.dawray.edity.style.EditAnswers) -> Unit,
+    onFindClips: (String, com.dawray.edity.style.EditAnswers) -> Unit,
     onSettings: () -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.Projects) }

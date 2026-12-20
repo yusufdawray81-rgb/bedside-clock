@@ -248,6 +248,19 @@ object StyleLearner {
             p = p.copy(pictures = p.pictures.copy(perMinute = round(towards(p.pictures.perMinute, after.overlays.size / minutes))))
         }
 
+        // Transitions and pop-up words the owner took out (or added).
+        if (after.transitions.size != before.transitions.size && before.transitions.isNotEmpty()) {
+            val keep = after.transitions.size.toDouble() / before.transitions.size
+            p = p.copy(transitions = p.transitions.copy(share = p.transitions.share.mapValues { round(towards(it.value, it.value * keep)) }))
+            notes += if (keep < 1) "removed transitions" else "added transitions"
+        }
+        val popsBefore = before.layers.count { it.id.startsWith("popup") }
+        val popsAfter = after.layers.count { it.id.startsWith("popup") }
+        if (popsBefore > 0 && popsAfter != popsBefore) {
+            p = p.copy(popups = p.popups.copy(perMinute = round(towards(p.popups.perMinute, popsAfter / minutes))))
+            notes += if (popsAfter < popsBefore) "removed pop-up words" else "added pop-up words"
+        }
+
         // Cut tighter or looser.
         if (before.duration > 0 && after.duration < before.duration * 0.9) {
             p = p.copy(
