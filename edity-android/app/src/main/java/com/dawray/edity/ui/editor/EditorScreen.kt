@@ -38,7 +38,9 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -123,6 +125,8 @@ import com.dawray.edity.plan.AudioClip
 import com.dawray.edity.plan.EditPlan
 import com.dawray.edity.plan.Source
 import com.dawray.edity.render.OverlayPainter
+import com.dawray.edity.render.LooksPainter
+import com.dawray.edity.presets.TransitionMath
 import com.dawray.edity.render.LayerPainter
 import com.dawray.edity.render.LiveGradeEffect
 import com.dawray.edity.look.ColorGrade
@@ -631,6 +635,8 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                             Tool("Sound FX", Icons.Rounded.GraphicEq) { sheet = Sheet.Sfx },
                             Tool("Adjust", Icons.Rounded.Tune) { sheet = Sheet.Adjust },
                             Tool("Filters", Icons.Rounded.Filter) { sheet = Sheet.Filters },
+                            Tool("Transitions", Icons.Rounded.SwapHoriz) { sheet = Sheet.Transitions },
+                            Tool("Looks", Icons.Rounded.AutoAwesome) { sheet = Sheet.Looks },
                             Tool("Overlay", Icons.Rounded.Layers) { sheet = Sheet.Overlay },
                             Tool("Sticker", Icons.Rounded.EmojiEmotions) { sheet = Sheet.Stickers },
                             Tool("Cutout", Icons.Rounded.AutoFixHigh) { pickPhoto(true) },
@@ -707,10 +713,42 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
         ) { g -> sheet = null; state.commit(state.committed.copy(grade = g)) }
         Sheet.Captions -> CaptionsSheet(
             plan = state.committed,
-            onStyle = { id -> state.commit(state.committed.copy(captions = (state.committed.captions ?: Captions()).copy(preset = id, look = null))) },
+            onStyle = { id ->
+                // Library styles are full looks; the classic presets are drawn from their id.
+                val look = com.dawray.edity.presets.PresetLibrary.caption(id)?.look
+                state.commit(state.committed.copy(captions = (state.committed.captions ?: Captions()).copy(preset = id, look = look)))
+            },
             onPosition = { y -> state.commit(state.committed.copy(captions = (state.committed.captions ?: Captions()).copy(y = y))) },
             onEditWord = { i, text -> state.commit(tools.editWord(state.committed, i, text)) },
             onRemove = { sheet = null; state.commit(state.committed.copy(captions = null)) },
+            onDismiss = { sheet = null },
+        )
+        Sheet.Transitions -> TransitionsSheet(
+            plan = state.committed,
+            onEveryCut = { kind ->
+                val next = com.dawray.edity.presets.AutoPresets.onEveryCut(state.committed, kind)
+                if (next.isEmpty()) say("This video has no cuts yet. Split a clip first.") else state.commit(com.dawray.edity.presets.AutoPresets.withTransitions(state.committed, next))
+                sheet = null
+            },
+            onHere = { kind ->
+                state.commit(com.dawray.edity.presets.AutoPresets.withTransitions(state.committed, com.dawray.edity.presets.AutoPresets.addAt(state.committed, state.time, kind)))
+                sheet = null
+            },
+            onAuto = {
+                val energy = com.dawray.edity.presets.AutoPresets.energyFromPace(com.dawray.edity.data.presetById(state.committed.styleId).zoomEvery)
+                val next = com.dawray.edity.presets.AutoPresets.transitions(state.committed.copy(transitions = emptyList()), energy)
+                if (next.isEmpty()) say("No cuts between shots to put a transition on.") else state.commit(com.dawray.edity.presets.AutoPresets.withTransitions(state.committed, next))
+                sheet = null
+            },
+            onClear = { state.commit(com.dawray.edity.presets.AutoPresets.withTransitions(state.committed, emptyList())); sheet = null },
+            onDismiss = { sheet = null },
+        )
+        Sheet.Looks -> LooksSheet(
+            plan = state.committed,
+            onToggle = { id ->
+                val looks = state.committed.looks
+                state.commit(state.committed.copy(looks = if (id in looks) looks - id else looks + id))
+            },
             onDismiss = { sheet = null },
         )
         Sheet.Why -> WhySheet(
@@ -816,6 +854,8 @@ private sealed interface Sheet {
     data object Overlay : Sheet
     data object Script : Sheet
     data object Why : Sheet
+    data object Transitions : Sheet
+    data object Looks : Sheet
 }
 
 private fun timelineHeight(plan: EditPlan) =
@@ -838,6 +878,7 @@ private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, o
     val plan = state.plan
     val layerPainter = remember(state.dir) { LayerPainter(context, state.dir) }
     val painter = remember(plan) { OverlayPainter(context, plan, state.dir, layerPainter) }
+    val looksPainter = remember(plan.looks, plan.transitions) { LooksPainter(plan) }
     val currentPainter by rememberUpdatedState(painter)
     val currentTap by rememberUpdatedState(onTap)
     Box(modifier.padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
@@ -854,6 +895,15 @@ private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, o
             Box(
                 Modifier
                     .fillMaxSize()
+                    .graphicsLayer {
+                        // Transitions move the whole picture about its centre (same maths as the export).
+                        val f = TransitionMath.at(plan.transitions, state.time)
+                        scaleX = f.scale.toFloat()
+                        scaleY = f.scale.toFloat()
+                        rotationZ = f.rotation.toFloat()
+                        translationX = (f.dx * size.width).toFloat()
+                        translationY = (f.dy * size.height).toFloat()
+                    }
                     .graphicsLayer {
                         val (scale, cx, cy) = Zooms.at(plan.zooms, state.time)
                         scaleX = scale.toFloat()
@@ -930,7 +980,10 @@ private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, o
                         }
                     },
             ) {
-                drawIntoCanvas { painter.draw(it.nativeCanvas, state.time, size.width.toInt(), size.height.toInt()) }
+                drawIntoCanvas {
+                    painter.draw(it.nativeCanvas, state.time, size.width.toInt(), size.height.toInt())
+                    looksPainter.draw(it.nativeCanvas, state.time, size.width.toInt(), size.height.toInt())
+                }
                 // Outline the selected layer.
                 val sel = (state.selection as? Selection.Layer)?.let { s -> plan.layers.firstOrNull { it.id == s.id } }
                 if (sel != null && state.time >= sel.start && state.time < sel.end) {

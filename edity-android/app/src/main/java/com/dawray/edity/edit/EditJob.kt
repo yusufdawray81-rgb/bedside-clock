@@ -294,6 +294,9 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         }
         // A montage is all pictures and beat: no title or punch-ins.
         if (montage) looked = looked.copy(hook = null, zooms = emptyList())
+        // No learned style yet: Edi picks transitions from the free preset library to fit the pace.
+        // (A learned style decides its own transitions, copied from the owner's videos; montages cut on the beat.)
+        if (profile == null && !montage) looked = com.dawray.edity.presets.AutoPresets.apply(looked, com.dawray.edity.presets.AutoPresets.energyFromPace(style.zoomEvery))
 
         val projects = Projects(ctx)
         val id = projects.newId()

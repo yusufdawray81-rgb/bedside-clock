@@ -27,6 +27,9 @@ import com.dawray.edity.data.ExportFps
 import com.dawray.edity.plan.EditPlan
 import com.dawray.edity.render.CleanupAudioProcessor
 import com.dawray.edity.render.GradeEffect
+import com.dawray.edity.render.LooksPainter
+import com.dawray.edity.render.TransitionEffect
+import com.dawray.edity.render.looksEffect
 import com.dawray.edity.render.ReframeEffect
 import com.dawray.edity.render.VolumeAudioProcessor
 import com.dawray.edity.render.ZoomEffect
@@ -82,7 +85,10 @@ class Exporter(private val context: Context) {
                 add(Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
                 if (!plan.grade.isNeutral) add(GradeEffect(plan.grade))
                 if (plan.zooms.isNotEmpty()) add(ZoomEffect(plan))
+                if (plan.transitions.isNotEmpty()) add(TransitionEffect(plan))
                 if (plan.captions != null || plan.hook != null || plan.overlays.isNotEmpty() || plan.layers.isNotEmpty()) add(captionEffect(context, plan, dir, w, h))
+                // Film looks and transition flashes go on top of everything, captions included.
+                if (!LooksPainter(plan).isEmpty) add(looksEffect(plan, w, h))
             }
             val audioEffects = listOfNotNull(
                 plan.audio?.let { CleanupAudioProcessor(it) },

@@ -59,7 +59,6 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dawray.edity.audio.Sfx
 import com.dawray.edity.look.CaptionStyles
 import com.dawray.edity.look.Captions
 import com.dawray.edity.look.ColorGrade
@@ -67,6 +66,7 @@ import com.dawray.edity.look.Timeline
 import com.dawray.edity.plan.EditPlan
 import com.dawray.edity.plan.Grade
 import com.dawray.edity.plan.Layer
+import com.dawray.edity.presets.PresetLibrary
 import com.dawray.edity.render.LayerColors
 import com.dawray.edity.render.LayerFonts
 import com.dawray.edity.ui.components.Edi
@@ -74,6 +74,16 @@ import com.dawray.edity.ui.components.GoldenButton
 import com.dawray.edity.ui.theme.EdityColors
 
 private fun hex(c: String) = Color(android.graphics.Color.parseColor(c))
+
+/** The Compose font for a font id, so each font chip is written in its own font. */
+fun fontFamilyFor(id: String): FontFamily? = when (id) {
+    "serif" -> FontFamily.Serif
+    "mono" -> FontFamily.Monospace
+    "hand" -> FontFamily.Cursive
+    "clean" -> FontFamily.SansSerif
+    "montserrat", "classic" -> null
+    else -> com.dawray.edity.render.fontRes(id)?.let { FontFamily(Font(it)) }
+}
 
 @Composable
 private fun Chip(label: String, selected: Boolean, onClick: () -> Unit, fontFamily: FontFamily? = null) {
@@ -149,18 +159,7 @@ fun TextSheet(initial: Layer, onCancel: () -> Unit, onDone: (Layer) -> Unit) {
             Spacer(Modifier.height(6.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LayerFonts.forEach { (id, name) ->
-                    val family = when (id) {
-                        "serif" -> FontFamily.Serif
-                        "mono" -> FontFamily.Monospace
-                        "hand" -> FontFamily.Cursive
-                        "clean" -> FontFamily.SansSerif
-                        "poppins" -> FontFamily(Font(com.dawray.edity.R.font.poppins_extrabold))
-                        "bebas" -> FontFamily(Font(com.dawray.edity.R.font.bebas_neue))
-                        "anton" -> FontFamily(Font(com.dawray.edity.R.font.anton))
-                        "archivo" -> FontFamily(Font(com.dawray.edity.R.font.archivo_black))
-                        else -> null
-                    }
-                    Chip(name, layer.font == id, { layer = layer.copy(font = id) }, family)
+                    Chip(name, layer.font == id, { layer = layer.copy(font = id) }, fontFamilyFor(id))
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -231,18 +230,26 @@ fun SfxSheet(onDismiss: () -> Unit, onPreview: (String) -> Unit, onAdd: (String,
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = EdityColors.Surface) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             SheetTitle("Sound FX")
-            Text("Made on your phone, free to use anywhere. Added at the playhead.", style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted)
-            Spacer(Modifier.height(12.dp))
-            Sfx.all.forEach { (id, name) ->
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPreview(id) }.padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = { onPreview(id) }) { Icon(Icons.Rounded.PlayArrow, contentDescription = "Play $name", tint = EdityColors.Cream) }
-                    Text(name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { onAdd(id, name) }) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, tint = EdityColors.Golden)
-                        Text("Add", color = EdityColors.Golden)
+            Text("Built into Edity: free, offline, no credit needed. Added at the playhead.", style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted)
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                PresetLibrary.sfxGroups.forEach { group ->
+                    Text(group, style = MaterialTheme.typography.labelMedium, color = EdityColors.Golden, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
+                    PresetLibrary.sfx.filter { it.group == group }.forEach { fx ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPreview(fx.id) }.padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(onClick = { onPreview(fx.id) }) { Icon(Icons.Rounded.PlayArrow, contentDescription = "Play ${fx.name}", tint = EdityColors.Cream) }
+                            Column(Modifier.weight(1f)) {
+                                Text(fx.name, style = MaterialTheme.typography.titleMedium)
+                                Text("For ${fx.use}", style = MaterialTheme.typography.labelMedium, color = EdityColors.Muted)
+                            }
+                            TextButton(onClick = { onAdd(fx.id, fx.name) }) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, tint = EdityColors.Golden)
+                                Text("Add", color = EdityColors.Golden)
+                            }
+                        }
                     }
                 }
             }
@@ -331,8 +338,12 @@ fun CaptionsSheet(
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             SheetTitle("Captions", onDismiss)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (plan.captions?.look != null) Chip("Mine", true, {})
+                if (plan.captions?.look != null && PresetLibrary.caption(plan.captions?.preset ?: "")?.look != plan.captions?.look) Chip("Mine", true, {})
                 CaptionStyles.all.forEach { s -> Chip(s.name, plan.captions?.look == null && plan.captions?.preset == s.id, { onStyle(s.id) }) }
+                // Library styles carry a full look, so they show as picked when the look still matches.
+                PresetLibrary.captions.forEach { p ->
+                    Chip(p.name, plan.captions?.preset == p.id && plan.captions?.look == p.look, { onStyle(p.id) }, fontFamilyFor(p.look.font))
+                }
             }
             Spacer(Modifier.height(8.dp))
             LabeledSlider("Position", y.toFloat(), 0.15f..0.9f) { y = it.toDouble() }

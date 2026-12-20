@@ -32,9 +32,17 @@ object EdiCommands {
         Kind("script", "Here's your script", listOf(listOf("script"), listOf("transcript"), listOf("cut", "word"), listOf("delete", "word"), listOf("remove", "word"))),
         Kind("remove_ums", "Cutting the ums", listOf(listOf("ums"), listOf("umm"), listOf("filler"), listOf("remove", "um"), listOf("cut", "um"), listOf("uhs"))),
         Kind("no_zooms", "No zooms", listOf(listOf("no", "zoom"), listOf("remove", "zoom"))),
+        // The free preset library: transitions, film looks and caption styles.
+        Kind("transitions", "Transitions added", listOf(listOf("transition"), listOf("transitions"))),
+        Kind("no_transitions", "Transitions off", listOf(listOf("no", "transition"), listOf("remove", "transition"), listOf("transitions", "off"))),
+        Kind("look", "Film look on", listOf(listOf("grain"), listOf("light", "leak"), listOf("vhs"), listOf("vignette"), listOf("film", "look"), listOf("vintage"), listOf("cinema", "bars"), listOf("letterbox"), listOf("dust"))),
+        Kind("no_looks", "Looks off", listOf(listOf("no", "grain"), listOf("remove", "look"), listOf("no", "look"), listOf("looks", "off"), listOf("remove", "grain"))),
+        Kind("caption_style", "New caption style", listOf(listOf("caption", "style")) + com.dawray.edity.presets.PresetLibrary.captions.map { listOf("caption", it.name.split(" ").first().lowercase()) }),
     )
 
     fun kind(id: String): Kind? = all.firstOrNull { it.id == id }
+
+    private fun words(name: String) = name.lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() && it != "and" }
 
     /** Understands common requests without the model. Null if unsure. */
     fun byRules(request: String): EdiCommand? {
@@ -47,8 +55,20 @@ object EdiCommands {
             .maxByOrNull { (_, words) -> words.size }
             ?.first ?: return null
         return when (match.id) {
-            "filter" -> ColorGrade.filters.firstOrNull { f -> tokens.any { it == f.id || it == f.name.lowercase() } }
+            "filter" -> ColorGrade.filters.firstOrNull { f -> tokens.any { it == f.id } || words(f.name).all(::has) || words(f.id).all(::has) }
                 ?.let { EdiCommand("filter", it.id) }
+            "transitions" -> EdiCommand(
+                "transitions",
+                com.dawray.edity.presets.PresetLibrary.transitions.firstOrNull { t -> t.id != "cut" && words(t.name).all(::has) }?.id.orEmpty(),
+            )
+            "look" -> EdiCommand(
+                "look",
+                com.dawray.edity.presets.PresetLibrary.looks.firstOrNull { l -> words(l.name).all(::has) || words(l.id).all(::has) }?.id
+                    ?: if (has("leak")) "light_leak" else if (has("bars") || has("letterbox")) "letterbox" else "grain",
+            )
+            "caption_style" -> com.dawray.edity.presets.PresetLibrary.captions
+                .firstOrNull { p -> words(p.name).all(::has) }
+                ?.let { EdiCommand("caption_style", it.id) }
             "title" -> {
                 val quoted = Regex("[\"\u201C](.+?)[\"\u201D]").find(request)?.groupValues?.get(1)
                     ?: Regex("(?i)(?:title|hook)\\s*(?:to|:|saying|that says)\\s*(.+)").find(request)?.groupValues?.get(1)
@@ -62,6 +82,9 @@ object EdiCommands {
     fun phrase(kind: Kind): String = when (kind.id) {
         "filter" -> "warm filter"
         "title" -> "new title"
+        "transitions" -> "add transitions"
+        "look" -> "add film grain"
+        "caption_style" -> "comic captions"
         else -> kind.keywords.first().joinToString(" ")
     }
 
@@ -83,6 +106,9 @@ object EdiCommands {
         if (kind(id) == null) return null
         val value = Regex("\"value\"\\s*:\\s*\"([^\"]{0,80})\"").find(answer)?.groupValues?.get(1).orEmpty()
         if (id == "filter" && ColorGrade.filters.none { it.id == value }) return null
+        if (id == "look" && com.dawray.edity.presets.PresetLibrary.lookById(value) == null) return null
+        if (id == "caption_style" && com.dawray.edity.presets.PresetLibrary.caption(value) == null) return null
+        if (id == "transitions" && value.isNotEmpty() && com.dawray.edity.presets.PresetLibrary.transitions.none { it.id == value }) return EdiCommand(id)
         return EdiCommand(id, value)
     }
 }
@@ -116,6 +142,21 @@ object EdiActions {
             "quieter" -> plan.copy(videoVolume = (plan.videoVolume - 0.25).coerceAtLeast(0.0))
             "fewer_zooms" -> if (plan.zooms.isEmpty()) null else plan.copy(zooms = plan.zooms.filterIndexed { i, _ -> i % 2 == 0 })
             "no_zooms" -> if (plan.zooms.isEmpty()) null else plan.copy(zooms = emptyList())
+            "transitions" -> {
+                val auto = com.dawray.edity.presets.AutoPresets
+                val next = if (cmd.value.isBlank()) {
+                    auto.transitions(plan.copy(transitions = emptyList()), auto.energyFromPace(com.dawray.edity.data.presetById(plan.styleId).zoomEvery))
+                } else {
+                    auto.onEveryCut(plan, cmd.value)
+                }
+                if (next.isEmpty()) null else auto.withTransitions(plan, next)
+            }
+            "no_transitions" -> if (plan.transitions.isEmpty()) null else com.dawray.edity.presets.AutoPresets.withTransitions(plan, emptyList())
+            "look" -> if (cmd.value in plan.looks) null else plan.copy(looks = plan.looks + cmd.value)
+            "no_looks" -> if (plan.looks.isEmpty()) null else plan.copy(looks = emptyList())
+            "caption_style" -> com.dawray.edity.presets.PresetLibrary.caption(cmd.value)?.let { p ->
+                plan.copy(captions = (caps ?: com.dawray.edity.plan.Captions()).copy(preset = p.id, look = p.look))
+            }
             else -> null
         }
     }

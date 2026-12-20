@@ -52,6 +52,8 @@ data class EditPlan(
     val kindWhy: String? = null,
     /** Transitions between shots, in output time. */
     val transitions: List<Transition> = emptyList(),
+    /** Film looks drawn over the whole video (ids in presets/PresetLibrary: grain, light_leak, vignette...). */
+    val looks: List<String> = emptyList(),
 ) {
     /** Length of the finished video. */
     val duration: Double get() = segments.sumOf { it.out - it.`in` }

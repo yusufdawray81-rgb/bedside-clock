@@ -14,19 +14,30 @@ import com.dawray.edity.R
 import com.dawray.edity.plan.Layer
 import java.io.File
 
-/** Fonts offered in the Text tool: id to name. */
-val LayerFonts = listOf(
-    "classic" to "Classic",
-    "montserrat" to "Montserrat",
-    "poppins" to "Poppins",
-    "bebas" to "Bebas",
-    "anton" to "Anton",
-    "archivo" to "Archivo",
-    "clean" to "Clean",
-    "serif" to "Serif",
-    "mono" to "Typewriter",
-    "hand" to "Handwritten",
-)
+/** Fonts offered in the Text tool and captions: id to name (details in presets/PresetLibrary). */
+val LayerFonts: List<Pair<String, String>> = com.dawray.edity.presets.PresetLibrary.fonts.map { it.id to it.name }
+
+/** The bundled font file for a font id, or null for system fonts and Montserrat (an asset). */
+fun fontRes(id: String): Int? = when (id) {
+    "poppins" -> R.font.poppins_extrabold
+    "bebas" -> R.font.bebas_neue
+    "anton" -> R.font.anton
+    "archivo" -> R.font.archivo_black
+    "bangers" -> R.font.bangers
+    "luckiest" -> R.font.luckiest_guy
+    "lilita" -> R.font.lilita_one
+    "titan" -> R.font.titan_one
+    "bungee" -> R.font.bungee
+    "righteous" -> R.font.righteous
+    "marker" -> R.font.permanent_marker
+    "pacifico" -> R.font.pacifico
+    "oswald" -> R.font.oswald_bold
+    "inter" -> R.font.inter_extrabold
+    "playfair" -> R.font.playfair_extrabold
+    "caveat" -> R.font.caveat
+    "classic" -> R.font.nunito
+    else -> null
+}
 
 /** Text colours offered in the Text tool. */
 val LayerColors = listOf("#FFFFFF", "#000000", "#F5B82E", "#FF5A5F", "#4DA3FF", "#3DDC97", "#FF7AD9", "#FFE14D")
@@ -43,20 +54,21 @@ class LayerPainter(private val context: Context, private val dir: File?) {
     private val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val picturePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-    fun typeface(font: String): Typeface = typefaces.getOrPut(font) {
+    fun typeface(font: String, weight: Int = 800): Typeface = typefaces.getOrPut("$font@$weight") {
         when (font) {
             "clean" -> Typeface.create("sans-serif-medium", Typeface.BOLD)
             "serif" -> Typeface.create(Typeface.SERIF, Typeface.BOLD)
             "mono" -> Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             "hand" -> Typeface.create("cursive", Typeface.BOLD)
             "montserrat" -> runCatching {
-                Typeface.Builder(context.assets, "fonts/montserrat.ttf").setFontVariationSettings("'wght' 800").build()
+                Typeface.Builder(context.assets, "fonts/montserrat.ttf").setFontVariationSettings("'wght' ${weight.coerceIn(100, 900)}").build()
             }.getOrNull() ?: Typeface.DEFAULT_BOLD
-            "poppins" -> ResourcesCompat.getFont(context, R.font.poppins_extrabold) ?: Typeface.DEFAULT_BOLD
-            "bebas" -> ResourcesCompat.getFont(context, R.font.bebas_neue) ?: Typeface.DEFAULT_BOLD
-            "anton" -> ResourcesCompat.getFont(context, R.font.anton) ?: Typeface.DEFAULT_BOLD
-            "archivo" -> ResourcesCompat.getFont(context, R.font.archivo_black) ?: Typeface.DEFAULT_BOLD
-            else -> {
+            "classic" -> {
+                val base = ResourcesCompat.getFont(context, R.font.nunito) ?: Typeface.DEFAULT_BOLD
+                if (Build.VERSION.SDK_INT >= 28) Typeface.create(base, 900, false) else Typeface.create(base, Typeface.BOLD)
+            }
+            else -> fontRes(font)?.let { runCatching { ResourcesCompat.getFont(context, it) }.getOrNull() } ?: run {
+                // Unknown id (an older project or a learned font we don't have): the classic font.
                 val base = ResourcesCompat.getFont(context, R.font.nunito) ?: Typeface.DEFAULT_BOLD
                 if (Build.VERSION.SDK_INT >= 28) Typeface.create(base, 900, false) else Typeface.create(base, Typeface.BOLD)
             }

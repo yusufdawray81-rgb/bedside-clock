@@ -1,0 +1,25 @@
+Fonts bundled in Edity
+======================
+
+Every font below ships inside the app. Each is free to use, including in videos you post, with no credit needed.
+SIL Open Font License 1.1: see OFL-1.1.txt. Apache License 2.0: see Apache-2.0.txt.
+Source of the font files: Google Fonts (fonts.google.com).
+
+- Anton (anton.ttf): Copyright 2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont.git) Licence: SIL Open Font License 1.1.
+- Archivo Black (archivo_black.ttf): Copyright 2017 The Archivo Black Project Authors (https://github.com/Omnibus-Type/ArchivoBlack) Licence: SIL Open Font License 1.1.
+- Bangers (bangers.ttf): Copyright 2010 The Bangers Project Authors (https://github.com/googlefonts/bangers) Licence: SIL Open Font License 1.1.
+- Bebas Neue (bebas_neue.ttf): Copyright 2019 The Bebas Neue Project Authors (https://github.com/dharmatype/Bebas-Neue) Licence: SIL Open Font License 1.1.
+- Bungee (bungee.ttf): Copyright 2023 The Bungee Project Authors (https://github.com/djrrb/Bungee) Licence: SIL Open Font License 1.1.
+- Caveat (caveat.ttf): Copyright 2014 The Caveat Project Authors (https://github.com/googlefonts/caveat) Licence: SIL Open Font License 1.1.
+- Inter ExtraBold (inter_extrabold.ttf): Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) Licence: SIL Open Font License 1.1.
+- Lilita One (lilita_one.ttf): Copyright (c) 2011 Juan Montoreano (juan@remolacha.biz), with Reserved Font Names "Lilita One" Licence: SIL Open Font License 1.1.
+- Luckiest Guy (luckiest_guy.ttf): Copyright (c) 2010 by Brian J. Bonislawsky DBA Astigmatic (AOETI). All rights reserved. Available under the Apache 2.0 licence.http://www.apache.org/licenses/LICENSE-2.0.html Licence: Apache License 2.0.
+- Nunito ExtraLight (nunito.ttf): Copyright 2014 The Nunito Project Authors (https://github.com/googlefonts/nunito) Licence: SIL Open Font License 1.1.
+- Oswald (oswald_bold.ttf): Copyright 2016 The Oswald Project Authors (https://github.com/googlefonts/OswaldFont) Licence: SIL Open Font License 1.1.
+- Pacifico (pacifico.ttf): Copyright 2018 The Pacifico Project Authors (https://github.com/googlefonts/Pacifico) Licence: SIL Open Font License 1.1.
+- Permanent Marker (permanent_marker.ttf): Copyright (c) 2010 by Font Diner, Inc. All rights reserved. Licence: Apache License 2.0.
+- Playfair Display ExtraBold (playfair_extrabold.ttf): Copyright 2017 The Playfair Display Project Authors (https://github.com/clauseggers/Playfair-Display), with Reserved Font Name "Playfair Display". Licence: SIL Open Font License 1.1.
+- Poppins ExtraBold (poppins_extrabold.ttf): Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins) Licence: SIL Open Font License 1.1.
+- Righteous (righteous.ttf): Copyright (c) 2011 by Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with ReservedFont Name "Righteous" Licence: SIL Open Font License 1.1.
+- Titan One (titan_one.ttf): Copyright (c) 2011 Rodrigo Fuenzalida (hello@rfuenzalida.com), with Reserved Font Name "Titan One" Licence: SIL Open Font License 1.1.
+- Montserrat Thin (montserrat.ttf): Copyright 2011 The Montserrat Project Authors (https://github.com/JulietaUla/Montserrat) Licence: SIL Open Font License 1.1.

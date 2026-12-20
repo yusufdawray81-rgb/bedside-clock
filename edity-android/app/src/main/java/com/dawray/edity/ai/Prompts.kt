@@ -74,6 +74,7 @@ object Prompts {
         You are Edi, the helper inside a video editor app. Turn the user's request into one command.
         Commands: ${EdiCommands.all.joinToString(", ") { it.id }}.
         title needs "value" (the title text, 3 to 8 words). filter needs "value", one of: ${com.dawray.edity.look.ColorGrade.filters.joinToString(", ") { it.id }}.
+        transitions may have "value", one of: ${com.dawray.edity.presets.PresetLibrary.transitions.joinToString(", ") { it.id }}. look needs "value", one of: ${com.dawray.edity.presets.PresetLibrary.looks.joinToString(", ") { it.id }}. caption_style needs "value", one of: ${com.dawray.edity.presets.PresetLibrary.captions.joinToString(", ") { it.id }}.
         If nothing fits, use "unknown".
 
         Request: ${request.take(300)}

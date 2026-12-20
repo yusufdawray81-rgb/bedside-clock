@@ -134,3 +134,12 @@ The owner asked to study Cobble (cobble.video, an iPhone AI editor) and bring ov
 - Voiceover: same speech cut, but no face zooms or face reframe, captions placed as if no face, and full-screen photo cut-aways (1.5x as many).
 - Montage (plan/MontageCut.kt): the song is picked first, pieces are a whole number of its beats (1.2-3.2 s, near the learned shot length or 2 s), spread across every clip, at most 60 s. No title, zooms or captions; clips' own sound at 35% under the song.
 - The AI tab has Auto / Talking / Voiceover / Montage pills so the owner can override. "Why?" shows which kind was picked and why, and Edi says so when the editor opens on a voiceover or montage.
+
+## Free presets library (2026-12-20)
+
+- **One library, used by the pickers and the AI.** `presets/PresetLibrary.kt` lists every sound, caption style, transition, film look, filter and font with an id. Details, sources and licences: `docs/PRESETS.md`.
+- **Sounds, looks, transitions and filters are made by code**, not downloaded packs: the free sound/LUT/overlay sites either need keys, have per-file licences, or forbid redistributing the files. Code-made means no licence doubt, a few KB of APK, and works offline.
+- **Fonts from Google Fonts** (OFL 1.1 / Apache 2.0), with their licence texts inside the APK (`assets/licenses/`).
+- **Transitions sit on cuts in output time** (`plan.transitions`, model shared with the reference learner) and move the whole frame; flashes/dips/glitch bars draw over everything. Each transition adds its own sound, kept in step when transitions change (`AutoPresets.withTransitions`).
+- **AI edits:** with no learned style, Edi adds transitions to the real cuts between shots (not every jump cut) at a pace that fits the style's energy. A learned style brings its own.
+- **No yellow captions.** All library caption styles are white by default; a few have a non-yellow highlight you can pick.

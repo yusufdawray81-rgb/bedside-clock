@@ -1,0 +1,28 @@
+name: Edity Android check (branches)
+
+# Compiles and tests branches and pull requests without publishing an APK.
+on:
+  pull_request:
+    paths: ["edity-android/**"]
+  push:
+    branches: ["claude/**"]
+    paths: ["edity-android/**"]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: edity-android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - run: chmod +x gradlew
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+      - name: Compile the app
+        run: ./gradlew assembleDebug --no-daemon --stacktrace

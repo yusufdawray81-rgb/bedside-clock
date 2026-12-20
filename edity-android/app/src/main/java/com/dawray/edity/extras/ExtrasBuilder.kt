@@ -82,6 +82,10 @@ object ExtrasBuilder {
         val sfx = mutableListOf<SfxCue>()
         zooms.forEach { sfx += SfxCue(Sfx.WHOOSH, round((it.t - 0.12).coerceAtLeast(0.0))) }
         overlays.forEach { sfx += SfxCue(Sfx.POP, it.t) }
+        // Each transition plays its own sound from the preset library, unless a whoosh is already there.
+        com.dawray.edity.presets.AutoPresets.transitionSounds(plan.transitions).forEach { cue ->
+            if (sfx.none { abs(it.t - cue.t) < 0.25 }) sfx += cue
+        }
         val hookEnd = plan.hook?.end ?: 0.0
         timeline.words().filter { it.emphasis && it.start >= hookEnd }.forEach { w ->
             val busy = sfx.any { abs(it.t - w.start) < 1.5 }
