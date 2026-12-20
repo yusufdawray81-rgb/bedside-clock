@@ -318,6 +318,7 @@ class EditJob(app: Application) : AndroidViewModel(app) {
                 music = montage || (profile?.music ?: true),
                 picker = picker,
                 pictureStyle = profile?.pictures,
+                sfxStyle = profile?.sfx,
                 cutaways = kind.kind == Kind.Voiceover,
                 picked = track,
             )

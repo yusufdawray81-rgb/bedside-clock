@@ -51,6 +51,44 @@ data class RefStats(
     val saturation: Double = 0.35,
     val brightness: Double = 0.5,
     val warmth: Double = 0.05,
+    /** Seconds where a punch-in happens. */
+    val zooms: List<Double> = emptyList(),
+    /** How each cut goes from shot to shot (only cuts that were looked at closely). */
+    val transitions: List<TransitionEvent> = emptyList(),
+    /** Text that pops up mid-video. */
+    val popups: List<PopupEvent> = emptyList(),
+    /** Sound effects heard on cuts, zooms, pictures and pop-ups. */
+    val sfx: List<SfxEvent> = emptyList(),
+    /** Whether the sound was studied (false: no sound track, or it couldn't be read). */
+    val heard: Boolean = false,
+)
+
+/** How cuts go from shot to shot: share of cuts for each transition kind (the rest are plain cuts). */
+@Serializable
+data class TransitionStyle(
+    val share: Map<String, Double> = emptyMap(),
+    val seconds: Double = 0.3,
+)
+
+/** Key words that pop up on screen mid-video. */
+@Serializable
+data class PopupStyle(
+    val perMinute: Double = 0.0,
+    val look: CaptionLook? = null,
+    val y: Double = 0.35,
+    val seconds: Double = 1.2,
+)
+
+/**
+ * Sound effects: for each moment ("cut", "zoom", "picture", "popup",
+ * "transition"), how often it gets one and what it sounds like.
+ */
+@Serializable
+data class SfxStyle(
+    /** False until learned from references with sound; Edity's own habits are used then. */
+    val learned: Boolean = false,
+    val rate: Map<String, Double> = emptyMap(),
+    val sound: Map<String, String> = emptyMap(),
 )
 
 /** How pictures are used: how often, where they sit, how long they stay, what they show. */
@@ -111,6 +149,9 @@ data class StyleProfile(
     val musicDb: Double = -12.0,
     /** One friendly line describing the style. */
     val feel: String = "",
+    val transitions: TransitionStyle = TransitionStyle(),
+    val popups: PopupStyle = PopupStyle(),
+    val sfx: SfxStyle = SfxStyle(),
     /** How many of the owner's fixes have been learned from. */
     val fixes: Int = 0,
     /** The latest things the owner changed, newest last (shown to the on-device model). */

@@ -27,7 +27,7 @@ object FontMatch {
     val candidates = listOf("classic", "montserrat", "poppins", "bebas", "anton", "archivo", "clean", "serif")
 
     /** Fonts that can be drawn at any weight. */
-    val variable = setOf("montserrat", "inter")
+    val variable = setOf("montserrat")
     val weights = listOf(500, 600, 700, 800, 900)
 
     /** Every font and weight tried, as (font, weight). Fixed fonts have one weight. */

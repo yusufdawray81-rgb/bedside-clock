@@ -26,7 +26,9 @@ import java.io.File
  *   font, colours, size, position, words per line),
  * - pictures: full-screen cut-aways or cards beside the face, where they sit,
  *   how long they stay, and what they show (image labelling),
- * - the colour and mood.
+ * - the colour and mood,
+ * - transitions at the cuts, text that pops up mid-video, and the sound
+ *   effects on cuts, zooms, pictures and pop-ups.
  * Music is not studied. Slow (a minute or two a video) and blocking.
  */
 class RefAnalyzer(private val context: Context) {
@@ -85,21 +87,55 @@ class RefAnalyzer(private val context: Context) {
                 event.copy(labels = labels)
             }
             val captions = CaptionReader.summarise(lines, read)
+            val cuts = Structure.cutsWithoutPictures(motion.cuts, pictures, STEP)
+            val title = Structure.title(lines, captions?.second, seen)
+            val ending = Structure.ending(lines, captions?.second, seen)
+
+            // Transitions: look closely at the frames around each cut.
+            onProgress(0.95f)
+            val looked = if (cuts.size <= MAX_TRANSITIONS) cuts else cuts.indices.filter { it % ((cuts.size + MAX_TRANSITIONS - 1) / MAX_TRANSITIONS) == 0 }.map { cuts[it] }
+            val transitions = looked.map { c ->
+                val frames = (0..TRANSITION_FRAMES).mapNotNull { k ->
+                    val t = c - STEP - 0.05 + k * (STEP + 0.1) / TRANSITION_FRAMES
+                    frame(r, t.coerceAtLeast(0.0))?.let { f -> thumb(f).also { f.recycle() } }
+                }
+                val (kind, d) = Moments.transition(frames, (STEP + 0.1) / TRANSITION_FRAMES)
+                TransitionEvent(c, kind, d)
+            }
+            val popups = Moments.popups(lines, captions?.second, seen, title?.to ?: 0.0, ending?.from ?: seen)
+
+            // Sound effects: a burst of hiss or click on a cut, zoom, picture or pop-up.
+            onProgress(0.97f)
+            val sound = runCatching {
+                com.dawray.edity.transcribe.AudioDecoder.decode(context, android.net.Uri.fromFile(video), SFX_RATE, MAX_SECONDS)
+            }.getOrNull()?.takeIf { it.size > SFX_RATE }
+            val sfx = sound?.let { samples ->
+                val env = Moments.envelope(samples, SFX_RATE)
+                val normal = Moments.normalHigh(env)
+                val moments = cuts.map { c -> c to if (transitions.any { it.t == c && it.kind != "cut" }) "transition" else "cut" } +
+                    motion.zooms.map { it to "zoom" } + pictures.map { it.t to "picture" } + popups.map { it.t to "popup" }
+                moments.mapNotNull { (t, on) -> Moments.sfxAt(env, t, normal)?.let { SfxEvent(t, on, it) } }
+            }.orEmpty()
             onProgress(1f)
             return RefStats(
                 duration = seen,
-                cuts = Structure.cutsWithoutPictures(motion.cuts, pictures, STEP),
+                cuts = cuts,
                 zoomsPerMinute = if (seen > 0) motion.zooms.size / (seen / 60.0) else 0.0,
                 zoomScale = StyleLearner.median(motion.zoomScales),
                 caption = captions?.first,
                 captionY = captions?.second,
-                title = Structure.title(lines, captions?.second, seen),
-                ending = Structure.ending(lines, captions?.second, seen),
+                title = title,
+                ending = ending,
                 pictures = pictures,
                 faceShare = faces.count { it != null }.toDouble() / n,
                 saturation = sat / n,
                 brightness = bright / n,
                 warmth = warm / n,
+                zooms = motion.zooms,
+                transitions = transitions,
+                popups = popups,
+                sfx = sfx,
+                heard = sound != null,
             )
         } finally {
             r.release()
@@ -306,5 +342,10 @@ class RefAnalyzer(private val context: Context) {
         const val OCR_EVERY = 1
         const val MAX_SECONDS = 120.0
         const val FRAME_W = 540
+        /** Most cuts looked at closely for their transition. */
+        const val MAX_TRANSITIONS = 24
+        const val TRANSITION_FRAMES = 10
+        /** Sound is read at this rate for finding sound effects (hiss and clicks show up well). */
+        const val SFX_RATE = 22_050
     }
 }

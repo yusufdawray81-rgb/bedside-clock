@@ -37,6 +37,8 @@ class Extras(
         cutaways: Boolean = false,
         /** A song already picked (a montage is cut to its beat first); null picks one here. */
         picked: TrackInfo? = null,
+        /** Sound effects as the owner's references use them; null uses Edity's own habits. */
+        sfxStyle: com.dawray.edity.style.SfxStyle? = null,
     ): EditPlan {
         val (outW, outH) = if (plan.aspect == "16:9") 1920 to 1080 else 1080 to 1920
         val outFaces = faces.values.filterNotNull().map { Layout.toOutput(it.box, it.frameW, it.frameH, outW, outH, plan.reframe?.cx ?: 0.5) }
@@ -54,6 +56,7 @@ class Extras(
             spot = spot,
             showFor = pictureStyle?.seconds ?: Photos.SHOW_FOR,
             full = cutaways || (pictureStyle?.full ?: false),
+            sfxStyle = sfxStyle,
         )
 
         // Mix music and sound effects into one bed track.

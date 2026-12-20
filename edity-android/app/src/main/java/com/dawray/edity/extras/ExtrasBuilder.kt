@@ -33,6 +33,8 @@ object ExtrasBuilder {
         showFor: Double = Photos.SHOW_FOR,
         /** Full-screen cut-aways instead of cards. */
         full: Boolean = false,
+        /** Sound effects as the owner's references use them; null uses Edity's own habits. */
+        sfxStyle: com.dawray.edity.style.SfxStyle? = null,
     ): EditPlan {
         val timeline = Timeline(plan)
         val duration = timeline.duration
@@ -78,18 +80,21 @@ object ExtrasBuilder {
         // Zooms land on the beat too, when one is close.
         val zooms = plan.zooms.map { it.copy(t = round(Beats.snap(it.t, beats))) }
 
-        // Sound effects: whoosh into each zoom, pop on each photo and on key words.
-        val sfx = mutableListOf<SfxCue>()
-        zooms.forEach { sfx += SfxCue(Sfx.WHOOSH, round((it.t - 0.12).coerceAtLeast(0.0))) }
-        overlays.forEach { sfx += SfxCue(Sfx.POP, it.t) }
-        // Each transition plays its own sound from the preset library, unless a whoosh is already there.
-        com.dawray.edity.presets.AutoPresets.transitionSounds(plan.transitions).forEach { cue ->
-            if (sfx.none { abs(it.t - cue.t) < 0.25 }) sfx += cue
-        }
-        val hookEnd = plan.hook?.end ?: 0.0
-        timeline.words().filter { it.emphasis && it.start >= hookEnd }.forEach { w ->
-            val busy = sfx.any { abs(it.t - w.start) < 1.5 }
-            if (!busy) sfx += SfxCue(Sfx.POP, round(w.start))
+        val sfx = if (sfxStyle != null && sfxStyle.learned) learnedSfx(plan, zooms, overlays, cuts, sfxStyle) else {
+            // Edity's own habits: whoosh into each zoom, pop on each photo and on key words.
+            val cues = mutableListOf<SfxCue>()
+            zooms.forEach { cues += SfxCue(Sfx.WHOOSH, round((it.t - 0.12).coerceAtLeast(0.0))) }
+            overlays.forEach { cues += SfxCue(Sfx.POP, it.t) }
+            // Each transition plays its own sound from the preset library, unless a whoosh is already there.
+            com.dawray.edity.presets.AutoPresets.transitionSounds(plan.transitions).forEach { cue ->
+                if (cues.none { abs(it.t - cue.t) < 0.25 }) cues += cue
+            }
+            val hookEnd = plan.hook?.end ?: 0.0
+            timeline.words().filter { it.emphasis && it.start >= hookEnd }.forEach { w ->
+                val busy = cues.any { abs(it.t - w.start) < 1.5 }
+                if (!busy) cues += SfxCue(Sfx.POP, round(w.start))
+            }
+            cues
         }
 
         return plan.copy(
@@ -98,6 +103,51 @@ object ExtrasBuilder {
             music = music,
             sfx = sfx.sortedBy { it.t },
         )
+    }
+
+    /**
+     * Sound effects on the same moments, as often and of the same kind as in
+     * the owner's references: a moment type used half the time gets one on
+     * every other such moment.
+     */
+    fun learnedSfx(
+        plan: EditPlan,
+        zooms: List<com.dawray.edity.plan.Zoom>,
+        overlays: List<Overlay>,
+        cuts: List<Double>,
+        style: com.dawray.edity.style.SfxStyle,
+    ): List<SfxCue> {
+        val fancy = plan.transitions.map { it.t }
+        val moments = mutableListOf<Pair<Double, String>>()
+        cuts.filter { c -> fancy.none { abs(it - c) < 0.05 } }.forEach { moments += it to "cut" }
+        plan.transitions.forEach { moments += it.t to "transition" }
+        // Jump-zoom cuts stand in for cuts; smooth punch-ins are zooms.
+        zooms.forEach { moments += it.t to if (it.ease == com.dawray.edity.look.Zooms.CUT) "cut" else "zoom" }
+        overlays.forEach { moments += it.t to "picture" }
+        plan.layers.filter { it.id.startsWith("popup") }.forEach { moments += it.start to "popup" }
+        val owed = mutableMapOf<String, Double>()
+        val out = mutableListOf<SfxCue>()
+        for ((t, on) in moments.sortedBy { it.first }) {
+            val rate = style.rate[on] ?: continue
+            val due = (owed[on] ?: 0.0) + rate
+            if (due >= 1.0 - 1e-9 && out.none { abs(it.t - t) < 0.3 }) {
+                owed[on] = due - 1.0
+                // A transition plays its own sound from the preset library; the rest sound like the references.
+                val own = if (on == "transition") plan.transitions.firstOrNull { abs(it.t - t) < 0.05 }
+                    ?.let { com.dawray.edity.presets.AutoPresets.transitionSounds(listOf(it)).firstOrNull()?.file } else null
+                val sound = own ?: when (style.sound[on]) {
+                    "whoosh" -> Sfx.WHOOSH
+                    "swipe" -> "swipe"
+                    else -> Sfx.POP
+                }
+                // A whoosh leads into its moment; pops land on it.
+                val lead = if (sound == Sfx.POP) 0.0 else 0.12
+                out += SfxCue(sound, round((t - lead).coerceAtLeast(0.0)))
+            } else {
+                owed[on] = due
+            }
+        }
+        return out.sortedBy { it.t }
     }
 
     /** Speech on the output timeline, for ducking. */
