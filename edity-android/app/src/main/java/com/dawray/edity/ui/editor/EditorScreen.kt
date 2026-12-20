@@ -148,7 +148,7 @@ import kotlin.math.roundToInt
 /** The editor: preview on top, timeline in the middle, tools along the bottom. */
 @OptIn(UnstableApi::class)
 @Composable
-fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 1) {
+fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
     val context = LocalContext.current
     val initial = remember(projectId) { Projects(context).load(projectId)?.plan }
     if (initial == null) {
@@ -307,7 +307,12 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 1) {
     }
 
     LaunchedEffect(projectId) {
-        if (clipsMade > 1) state.edi("I made $clipsMade clips. This is the strongest one; the others are in Projects.", 7)
+        if (clipsMade > 1) {
+            state.edi("I made $clipsMade clips. This is the strongest one; the others are in Projects.", 7)
+        } else if (clipsMade == 1 && initial.kind != com.dawray.edity.plan.Kind.Talking.id && initial.kindWhy != null) {
+            // Just edited with AI as a voiceover or montage: say so, so it's not a surprise.
+            state.edi(if (initial.kind == com.dawray.edity.plan.Kind.Montage.id) "I edited this as a montage, cut to the beat. Tap Why? to see why." else "I edited this as a voiceover: pictures over your voice. Tap Why? to see why.", 7)
+        }
     }
     var fullscreen by remember { mutableStateOf(false) }
     var unsure by remember { mutableStateOf<Pair<String, List<EdiCommands.Kind>>?>(null) }

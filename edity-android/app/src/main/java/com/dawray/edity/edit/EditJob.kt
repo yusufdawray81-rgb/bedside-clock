@@ -22,6 +22,10 @@ import com.dawray.edity.look.Layout
 import com.dawray.edity.plan.Reframe
 import com.dawray.edity.render.FaceFinder
 import com.dawray.edity.plan.CleanCut
+import com.dawray.edity.plan.Kind
+import com.dawray.edity.plan.MontageCut
+import com.dawray.edity.plan.VideoKind
+import com.dawray.edity.extras.TrackInfo
 import com.dawray.edity.plan.Source
 import com.dawray.edity.plan.Word
 import com.dawray.edity.transcribe.AudioDecoder
@@ -63,11 +67,12 @@ class EditJob(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<EditState> = _state
     private var job: Job? = null
 
-    fun start(clips: List<String>, styleId: String) {
+    /** [kind] null works out whether it's talking to camera, a voiceover or a montage. */
+    fun start(clips: List<String>, styleId: String, kind: Kind? = null) {
         if (job?.isActive == true) return
         job = viewModelScope.launch {
             _state.value = try {
-                EditState.Done(withContext(Dispatchers.Default) { run(clips, styleId) })
+                EditState.Done(withContext(Dispatchers.Default) { run(clips, styleId, kind) })
             } catch (e: Exception) {
                 EditState.Failed(e.message ?: "Something went wrong.")
             }
@@ -158,17 +163,47 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         return Prepared(sources, words, audio, profile, styles, Brain(ctx))
     }
 
-    private fun run(clips: List<String>, styleId: String): String {
-        val prep = prepare(clips, 0.8f)
-        report(Step.Cut, 0.8f)
-        val cut = CleanCut.plan(
-            if (prep.profile != null) StyleProfile.ID else styleId,
-            prep.sources,
-            prep.words,
-            CleanCut.Settings(maxSilence = prep.profile?.maxSilence ?: 0.4),
-        )
+    /** Where the face is in each source, found once and shared by every clip. */
+    private fun facesOf(prep: Prepared): Map<String, com.dawray.edity.look.FaceInfo?> =
+        prep.faces ?: prep.sources.associate { it.id to FaceFinder.find(getApplication(), Uri.parse(it.uri), it.duration) }.also { prep.faces = it }
+
+    /** Talking to camera, a voiceover or a montage: what was heard, and whether a face is on screen. */
+    private fun kindOf(prep: Prepared, forced: Kind?): VideoKind.Verdict {
+        if (forced != null) return VideoKind.Verdict(forced, "You asked me to edit it as ${forced.label}.")
+        report(Step.Cut, 0.76f, "Watching your clips to see what kind of video this is…")
+        val faces = facesOf(prep)
+        return VideoKind.detect(prep.sources.map { VideoKind.Clip(it.id, it.duration, faces[it.id]?.box?.height) }, prep.words)
+    }
+
+    private fun run(clips: List<String>, styleId: String, forced: Kind?): String {
+        val prep = prepare(clips, 0.75f)
         try {
-            return finish(prep, cut, styleId, 0.82f, 0.98f)
+            val kind = kindOf(prep, forced)
+            val cutStyle = if (prep.profile != null) StyleProfile.ID else styleId
+            if (kind.kind == Kind.Montage) {
+                // Pick the song first, so every piece can be a whole number of its beats.
+                report(Step.Cut, 0.8f, "Listening to your music for the beat…")
+                val style = prep.profile?.preset() ?: presetById(styleId)
+                val ctx = getApplication<Application>()
+                val track = runCatching {
+                    Extras(ctx, SettingsStore(ctx), report = { _, line -> report(Step.Cut, 0.8f, line) }).pickTrack(style, System.currentTimeMillis())
+                }.getOrNull()
+                report(Step.Cut, 0.82f, "Cutting your clips to the beat…")
+                val segments = MontageCut.segments(
+                    prep.sources,
+                    MontageCut.Settings(
+                        beat = track?.bpm?.takeIf { it > 0 }?.let { 60.0 / it } ?: 0.0,
+                        pace = prep.profile?.middleShot?.coerceIn(1.2, 3.2) ?: 2.0,
+                    ),
+                )
+                val cut = com.dawray.edity.plan.EditPlan(styleId = cutStyle, sources = prep.sources, segments = segments)
+                return finish(prep, cut, styleId, 0.84f, 0.98f, kind = kind, track = track)
+            }
+            report(Step.Cut, 0.8f)
+            val cut = CleanCut.plan(cutStyle, prep.sources, prep.words, CleanCut.Settings(maxSilence = prep.profile?.maxSilence ?: 0.4))
+            // Clips with no talking are b-roll: keep their best few seconds, not the whole thing.
+            val trimmed = cut.copy(segments = MontageCut.trimBroll(cut.segments, prep.sources, VideoKind.silentSources(prep.sources, cut.words)))
+            return finish(prep, trimmed, styleId, 0.82f, 0.98f, kind = kind)
         } finally {
             prep.brain.close()
         }
@@ -183,6 +218,8 @@ class EditJob(app: Application) : AndroidViewModel(app) {
             throw IllegalStateException("I couldn't find a 20 to 60 second moment with talking in it. Clip finding works best on videos over 2 minutes.")
         }
         val ids = mutableListOf<String>()
+        // Clips always have talking in them: to camera, or a voice over other footage.
+        val kind = kindOf(prep, null).let { if (it.kind == Kind.Montage) VideoKind.Verdict(Kind.Talking, "") else it }
         try {
             found.forEachIndexed { i, clip ->
                 val from = 0.62f + 0.36f * i / found.size
@@ -196,7 +233,7 @@ class EditJob(app: Application) : AndroidViewModel(app) {
                     CleanCut.Settings(maxSilence = prep.profile?.maxSilence ?: 0.4),
                 )
                 val name = "Clip ${i + 1}: " + clip.opening.split(" ").take(6).joinToString(" ").trimEnd(',', '.', '?', '!')
-                ids += finish(prep, cut.copy(name = name), presetDefault, from, to, quiet = true)
+                ids += finish(prep, cut.copy(name = name), presetDefault, from, to, quiet = true, kind = kind)
             }
         } finally {
             prep.brain.close()
@@ -207,16 +244,29 @@ class EditJob(app: Application) : AndroidViewModel(app) {
     private val presetDefault: String get() = com.dawray.edity.data.StylePresets.first().id
 
     /** Captions, title, zooms, photos and sound on a cut plan, then saves it. Returns the project id. */
-    private fun finish(prep: Prepared, cut: com.dawray.edity.plan.EditPlan, styleId: String, from: Float, to: Float, quiet: Boolean = false): String {
+    private fun finish(
+        prep: Prepared,
+        cut: com.dawray.edity.plan.EditPlan,
+        styleId: String,
+        from: Float,
+        to: Float,
+        quiet: Boolean = false,
+        kind: VideoKind.Verdict = VideoKind.Verdict(Kind.Talking, ""),
+        track: TrackInfo? = null,
+    ): String {
         val ctx = getApplication<Application>()
         val profile = prep.profile
         val brain = prep.brain
         val sources = prep.sources
         fun at(f: Float) = from + (to - from) * f
         if (!quiet) report(Step.Look, at(0f), "Finding your face so nothing covers it…")
-        val faces = prep.faces ?: sources.associate { it.id to FaceFinder.find(ctx, Uri.parse(it.uri), it.duration) }.also { prep.faces = it }
-        // Edi's brain (if downloaded) writes the title; otherwise the opening words.
-        val aiHook = if (brain.isReady) {
+        val talking = kind.kind == Kind.Talking
+        val montage = kind.kind == Kind.Montage
+        val faces = facesOf(prep)
+        // Zooms and captions follow the face only when someone is talking to the camera.
+        val lookFaces = if (talking) faces else emptyMap()
+        // Edi's brain (if downloaded) writes the title; otherwise the opening words. Montages have no words.
+        val aiHook = if (brain.isReady && !montage) {
             if (!quiet) report(Step.Look, at(0.1f), "Thinking up a title (this takes a moment on the phone)…")
             brain.ask(Prompts.hook(LookBuilder.transcript(cut), profile), temperature = 0.6f)?.let(Prompts::readHook)
         } else {
@@ -225,7 +275,7 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         val style = profile?.preset() ?: presetById(styleId)
         // Wide footage in a vertical video: keep the speaker in the middle of the crop.
         val face = faces[sources.first().id]
-        val reframe = if (sources.size == 1 && style.aspect == "9:16" && face != null) {
+        val reframe = if (talking && sources.size == 1 && style.aspect == "9:16" && face != null) {
             Layout.cropCenter(face.box.centerX, face.frameW, face.frameH, 1080, 1920)
                 ?.let { Reframe(it, face.frameW.toDouble() / face.frameH) }
         } else {
@@ -236,13 +286,19 @@ class EditJob(app: Application) : AndroidViewModel(app) {
             val b = Layout.toOutput(com.dawray.edity.look.Box(it.eyeX, it.eyeY, it.eyeX, it.eyeY), it.frameW, it.frameH, outW, outH, reframe?.cx ?: 0.5)
             b.left to b.top
         }
-        var looked = LookBuilder.apply(cut.copy(reframe = reframe), style, prep.audio, faces, aiHook)
-        if (profile != null) looked = StyleApply.apply(looked, profile, if (reframe != null) eyes else face?.let { it.eyeX to it.eyeY })
+        val kinded = cut.copy(reframe = reframe, kind = kind.kind.id, kindWhy = kind.why.ifBlank { null })
+        var looked = LookBuilder.apply(kinded, style, prep.audio, lookFaces, aiHook)
+        if (profile != null) {
+            val anchor = if (!talking) null else if (reframe != null) eyes else face?.let { it.eyeX to it.eyeY }
+            looked = StyleApply.apply(looked, profile, anchor)
+        }
+        // A montage is all pictures and beat: no title or punch-ins.
+        if (montage) looked = looked.copy(hook = null, zooms = emptyList())
 
         val projects = Projects(ctx)
         val id = projects.newId()
         val dir = projects.dir(id)
-        val picker: ((List<com.dawray.edity.look.TimedWord>, Int) -> List<PhotoPick>?)? = if (brain.isReady) {
+        val picker: ((List<com.dawray.edity.look.TimedWord>, Int) -> List<PhotoPick>?)? = if (brain.isReady && !montage) {
             { words, count ->
                 if (!quiet) report(Step.Extras, at(0.3f), "Choosing photo moments…")
                 brain.ask(Prompts.photos(words, count, profile?.pictures?.labels.orEmpty()))?.let(Prompts::readPhotos)?.mapNotNull { (word, search) ->
@@ -253,8 +309,17 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         } else {
             null
         }
-        val plan = Extras(ctx, settings = SettingsStore(ctx), report = { p, line -> report(Step.Extras, at(0.3f + 0.6f * p.coerceIn(0f, 1f)), line) })
-            .add(looked, style, faces, dir, seed = id.toLong(), music = profile?.music ?: true, picker = picker, pictureStyle = profile?.pictures)
+        val extras = Extras(ctx, settings = SettingsStore(ctx), report = { p, line -> report(Step.Extras, at(0.3f + 0.6f * p.coerceIn(0f, 1f)), line) })
+            .add(
+                looked, style, lookFaces, dir, seed = id.toLong(),
+                music = montage || (profile?.music ?: true),
+                picker = picker,
+                pictureStyle = profile?.pictures,
+                cutaways = kind.kind == Kind.Voiceover,
+                picked = track,
+            )
+        // Montage: the song leads, the clips' own sound sits under it.
+        val plan = if (montage && extras.music != null) extras.copy(videoVolume = 0.35) else extras
         report(Step.Save, at(0.95f))
         val saved = projects.save(plan, id)
         prep.styles.rememberAiEdit(dir, plan)

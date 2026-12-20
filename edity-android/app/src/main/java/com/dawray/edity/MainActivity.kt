@@ -89,9 +89,9 @@ class MainActivity : ComponentActivity() {
                         MainScreen(
                             store = store,
                             onOpenProject = { id -> nav.navigate("editor/$id") },
-                            onAiEdit = { clips ->
-                                // Phase 3 replaces the preset with the style learned from the reference videos.
-                                editJob.start(clips, StylePresets.first().id)
+                            onAiEdit = { clips, kind ->
+                                // The style learned from the reference videos wins over the preset when there is one.
+                                editJob.start(clips, StylePresets.first().id, kind)
                                 nav.navigate("ai-run")
                             },
                             onFindClips = { video ->
@@ -113,12 +113,12 @@ class MainActivity : ComponentActivity() {
                     }
                     composable(
                         "editor/{id}?made={made}",
-                        arguments = listOf(navArgument("made") { type = NavType.IntType; defaultValue = 1 }),
+                        arguments = listOf(navArgument("made") { type = NavType.IntType; defaultValue = 0 }),
                     ) { entry ->
                         EditorScreen(
                             projectId = entry.arguments?.getString("id").orEmpty(),
                             onClose = { nav.popBackStack() },
-                            clipsMade = entry.arguments?.getInt("made") ?: 1,
+                            clipsMade = entry.arguments?.getInt("made") ?: 0,
                         )
                     }
                     composable("settings") {

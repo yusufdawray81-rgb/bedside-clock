@@ -126,3 +126,11 @@ The owner asked to study Cobble (cobble.video, an iPhone AI editor) and bring ov
 - **Why?** A tool in the editor lists every choice the AI made (title, each cut um, each dropped take, each zoom, each photo) with the reason, and undoes just that one. Putting cut words back re-inserts that bit of the source right where it was said and moves later text, photos and zooms along (`edit/Decisions.kt`).
 - **Asks instead of guessing.** When Ask Edi doesn't understand a request, it shows "Did you mean…" with the 3 closest jobs instead of an error.
 - **Not copied:** cloud AI, accounts, watermarks, monthly limits.
+
+## Three kinds of video (2026-12-20)
+- Owner asked for Cobble's last missing idea: tell talking-to-camera, voiceover and montage apart and edit each its own way.
+- Detection (plan/VideoKind.kt, pure + tested): under 15% of the footage with speech, or fewer than 6 words, is a montage (whisper often "hears" a few words in music). Otherwise, if at least half the talking happens in clips with a face at least 12% of the frame tall, it's talking to camera; if not, a voiceover.
+- Talking: unchanged edit. Silent clips inside it are b-roll and keep only their middle 3 s.
+- Voiceover: same speech cut, but no face zooms or face reframe, captions placed as if no face, and full-screen photo cut-aways (1.5x as many).
+- Montage (plan/MontageCut.kt): the song is picked first, pieces are a whole number of its beats (1.2-3.2 s, near the learned shot length or 2 s), spread across every clip, at most 60 s. No title, zooms or captions; clips' own sound at 35% under the song.
+- The AI tab has Auto / Talking / Voiceover / Montage pills so the owner can override. "Why?" shows which kind was picked and why, and Edi says so when the editor opens on a voiceover or montage.

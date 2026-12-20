@@ -36,6 +36,7 @@ import androidx.compose.foundation.background
 import com.dawray.edity.data.Format
 import com.dawray.edity.edit.ProjectCard
 import com.dawray.edity.edit.Projects
+import com.dawray.edity.plan.Kind
 import com.dawray.edity.ui.components.Cover
 import com.dawray.edity.ui.components.Edi
 import com.dawray.edity.ui.components.EdiSays
@@ -50,8 +51,9 @@ import kotlinx.coroutines.withContext
 
 /** AI editing tab: your reference videos, what Edi learned from them, and one button that edits your clips. */
 @Composable
-fun AiEditingScreen(onEditClips: (List<String>) -> Unit, onFindClips: (String) -> Unit, bottomPadding: Dp) {
-    val pick = rememberVideoPicker { uris -> onEditClips(uris.map { it.toString() }) }
+fun AiEditingScreen(onEditClips: (List<String>, Kind?) -> Unit, onFindClips: (String) -> Unit, bottomPadding: Dp) {
+    var kind by remember { mutableStateOf<Kind?>(null) }
+    val pick = rememberVideoPicker { uris -> onEditClips(uris.map { it.toString() }, kind) }
     val pickLong = rememberVideoPicker { uris -> uris.firstOrNull()?.let { onFindClips(it.toString()) } }
     var refsVersion by remember { mutableStateOf(0) }
     Column(
@@ -65,6 +67,8 @@ fun AiEditingScreen(onEditClips: (List<String>) -> Unit, onFindClips: (String) -
                 EdiSays("Pick your clips and I'll edit them in your style. Then fix anything you like on the timeline, and I'll learn from it.", Modifier.weight(1f))
             }
             Spacer(Modifier.height(16.dp))
+            KindPicker(kind, onPick = { kind = it })
+            Spacer(Modifier.height(12.dp))
             GoldenButton("Edit my clips", onClick = pick)
             Spacer(Modifier.height(8.dp))
             QuietButton("Find the best clips in a long video", onClick = pickLong)
@@ -91,6 +95,44 @@ fun AiEditingScreen(onEditClips: (List<String>) -> Unit, onFindClips: (String) -
         StyleCard(refsVersion, Modifier.padding(horizontal = 20.dp))
         Spacer(Modifier.height(12.dp))
         BrainCard(Modifier.padding(horizontal = 20.dp))
+    }
+}
+
+/** Talking to camera, voiceover or montage: Edi works it out, or you say. */
+@Composable
+private fun KindPicker(kind: Kind?, onPick: (Kind?) -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            KindPill("Auto", kind == null, Modifier.weight(1f)) { onPick(null) }
+            KindPill("Talking", kind == Kind.Talking, Modifier.weight(1f)) { onPick(Kind.Talking) }
+            KindPill("Voiceover", kind == Kind.Voiceover, Modifier.weight(1.2f)) { onPick(Kind.Voiceover) }
+            KindPill("Montage", kind == Kind.Montage, Modifier.weight(1.1f)) { onPick(Kind.Montage) }
+        }
+        Text(
+            when (kind) {
+                null -> "I'll work out if it's you talking to camera, a voiceover or a montage, and edit it to suit."
+                Kind.Talking -> "You talking to camera: pauses and ums cut, zooms on your face, captions clear of it."
+                Kind.Voiceover -> "Your voice over other footage: pauses cut, no face zooms, full-screen pictures over your voice."
+                Kind.Montage -> "Little or no talking: short pieces of every clip, cut to the beat of a song from your music folder."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = EdityColors.Muted,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun KindPill(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) EdityColors.Golden else EdityColors.SurfaceHigh)
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) EdityColors.Navy else EdityColors.Cream, maxLines = 1)
     }
 }
 

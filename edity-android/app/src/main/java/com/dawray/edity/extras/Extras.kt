@@ -33,26 +33,27 @@ class Extras(
         picker: ((List<com.dawray.edity.look.TimedWord>, Int) -> List<PhotoPick>?)? = null,
         /** How the owner's videos use pictures; null uses the defaults. */
         pictureStyle: com.dawray.edity.style.PictureStyle? = null,
+        /** Voiceover edits: full-screen pictures over the voice, half as many again as usual. */
+        cutaways: Boolean = false,
+        /** A song already picked (a montage is cut to its beat first); null picks one here. */
+        picked: TrackInfo? = null,
     ): EditPlan {
         val (outW, outH) = if (plan.aspect == "16:9") 1920 to 1080 else 1080 to 1920
         val outFaces = faces.values.filterNotNull().map { Layout.toOutput(it.box, it.frameW, it.frameH, outW, outH, plan.reframe?.cx ?: 0.5) }
 
         // Music.
-        val track = settings.prefs.musicFolderUri?.takeIf { music }?.let { folder ->
-            report(0.86f, "Flicking through your music…")
-            val tracks = MusicLibrary(context).tracks(folder) { name -> report(0.87f, "Learning the beat of $name…") }
-            MusicPick.choose(tracks, style.musicMood, seed)
-        }
+        val track = picked ?: if (music) pickTrack(style, seed) else null
 
         // Photos.
-        val spot = pictureStyle?.let { spotFor(it, plan) }
-        val photos = runCatching { photos(plan, style, outFaces, dir, outW, outH, picker, pictureStyle, spot) }.getOrDefault(emptyList())
+        val fullFrame = com.dawray.edity.look.Box(0.0, 0.0, 1.0, 1.0) to (plan.captions?.y ?: 0.66)
+        val spot = if (cutaways) fullFrame else pictureStyle?.let { spotFor(it, plan) }
+        val photos = runCatching { photos(plan, style, outFaces, dir, outW, outH, picker, pictureStyle, spot, if (cutaways) 1.5 else 1.0) }.getOrDefault(emptyList())
 
         var result = ExtrasBuilder.apply(
             plan, style, track, photos, outFaces,
             spot = spot,
             showFor = pictureStyle?.seconds ?: Photos.SHOW_FOR,
-            full = pictureStyle?.full ?: false,
+            full = cutaways || (pictureStyle?.full ?: false),
         )
 
         // Mix music and sound effects into one bed track.
@@ -88,14 +89,16 @@ class Extras(
         picker: ((List<com.dawray.edity.look.TimedWord>, Int) -> List<PhotoPick>?)?,
         pictureStyle: com.dawray.edity.style.PictureStyle?,
         learnedSpot: Pair<com.dawray.edity.look.Box, Double>?,
+        boost: Double = 1.0,
     ): List<FetchedPhoto> {
         val words = Timeline(plan).words()
         val duration = Timeline(plan).duration
-        val count = if (pictureStyle != null) {
+        val baseCount = if (pictureStyle != null) {
             if (duration < 4) 0 else Math.round(duration / 60.0 * pictureStyle.perMinute).toInt()
         } else {
             Photos.target(duration, style.photosPerMinute)
         }
+        val count = Math.round(baseCount * boost).toInt()
         if (count == 0) return emptyList()
         val spot = learnedSpot ?: Photos.place(faces, plan.hook?.let { Layout.hookBox(it.top) }) ?: return emptyList()
         report(0.88f, "Picking photos to match what you said…")
@@ -125,6 +128,13 @@ class Extras(
                 FetchedPhoto(pick, url, file, photo.credit, photo.pageUrl)
             }.getOrNull()
         }
+    }
+
+    /** A song from the owner's music folder that fits the style, or null when there's no folder. */
+    fun pickTrack(style: StylePreset, seed: Long): TrackInfo? = settings.prefs.musicFolderUri?.let { folder ->
+        report(0.86f, "Flicking through your music…")
+        val tracks = MusicLibrary(context).tracks(folder) { name -> report(0.87f, "Learning the beat of $name…") }
+        MusicPick.choose(tracks, style.musicMood, seed)
     }
 
     /** The learned picture spot: the whole frame for cut-aways, or the box the owner's videos use. */

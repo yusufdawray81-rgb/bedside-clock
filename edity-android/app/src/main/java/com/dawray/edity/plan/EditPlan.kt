@@ -46,6 +46,10 @@ data class EditPlan(
     val grade: Grade = Grade(),
     /** Wide footage in a vertical video: where the crop sits so the speaker stays in frame. Null = centred. */
     val reframe: Reframe? = null,
+    /** What kind of video the AI took this for: "talking", "voiceover" or "montage" ([Kind]). */
+    val kind: String = "talking",
+    /** Why it picked that kind, shown in "Why?". Null for projects made by hand. */
+    val kindWhy: String? = null,
 ) {
     /** Length of the finished video. */
     val duration: Double get() = segments.sumOf { it.out - it.`in` }

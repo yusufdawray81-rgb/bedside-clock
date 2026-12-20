@@ -58,6 +58,15 @@ fun WhySheet(
                 style = MaterialTheme.typography.bodyMedium,
                 color = EdityColors.Muted,
             )
+            plan.kindWhy?.let { why ->
+                // What kind of video I took it for, and why (talking, voiceover or montage).
+                Text(
+                    why,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = EdityColors.Cream,
+                    modifier = Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(EdityColors.SurfaceHigh).padding(12.dp),
+                )
+            }
             Spacer(Modifier.width(8.dp))
             LazyColumn(Modifier.heightIn(max = 420.dp).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(list, key = { it.toString() }) { d ->

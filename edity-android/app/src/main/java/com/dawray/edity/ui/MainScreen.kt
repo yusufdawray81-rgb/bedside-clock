@@ -51,7 +51,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
 fun MainScreen(
     store: SettingsStore,
     onOpenProject: (String) -> Unit,
-    onAiEdit: (List<String>) -> Unit,
+    onAiEdit: (List<String>, com.dawray.edity.plan.Kind?) -> Unit,
     onFindClips: (String) -> Unit,
     onSettings: () -> Unit,
 ) {
