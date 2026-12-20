@@ -50,6 +50,8 @@ data class EditPlan(
     val kind: String = "talking",
     /** Why it picked that kind, shown in "Why?". Null for projects made by hand. */
     val kindWhy: String? = null,
+    /** Transitions between shots, in output time. */
+    val transitions: List<Transition> = emptyList(),
 ) {
     /** Length of the finished video. */
     val duration: Double get() = segments.sumOf { it.out - it.`in` }
@@ -128,7 +130,28 @@ data class CaptionLook(
     val font: String = "classic",
     /** Most words shown at once. */
     val maxWords: Int = 3,
+    /** Font weight, 100 to 900 (variable fonts follow it; fixed fonts keep their own). */
+    val weight: Int = 800,
+    /** Outline thickness as a fraction of the letter size (drawn when [outline] is on). */
+    val stroke: Double = 0.14,
+    val strokeColor: String = "#000000",
+    /** Drop shadow strength, 0 (none) to 1 (strong). */
+    val shadow: Double = 0.4,
+    /** Most lines one caption wraps onto (1 or 2). */
+    val lines: Int = 1,
+    /** How a caption comes in: "pop", "none", "word" (one word at a time), "fade" or "slide". */
+    val animation: String = "pop",
+    /** How the word being said stands out: "color", "box", "scale" or "none". */
+    val highlight: String = "color",
+    /** Box colour behind the word being said, when [highlight] is "box". */
+    val activeBox: String? = null,
+    /** Extra space between letters, as a fraction of the letter size. */
+    val letterSpacing: Double = 0.0,
 )
+
+/** A transition into the shot that starts at [t] (output time). Kinds are in the preset library. */
+@Serializable
+data class Transition(val t: Double, val kind: String, val d: Double = 0.3)
 
 @Serializable
 data class Zoom(
