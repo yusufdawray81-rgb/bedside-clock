@@ -27,5 +27,5 @@ object EdiLines {
 
     fun progressJoke(step: Int): String = jokes.getOrElse(step) { jokes.last() }
 
-    const val keysSaved = "Keys locked in the vault. Only this phone knows them."
+    const val settingsSaved = "Saved. Only this phone knows."
 }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Only used to download the free on-device models once (speech and Edi's brain), and Unsplash photos if you add a key. -->
+    <!-- Only used to download the free on-device models once (speech and Edi's brain), and free stock photos (Openverse / Wikimedia Commons, no key). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Only to warn before the big model download if you're not on Wi-Fi. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />

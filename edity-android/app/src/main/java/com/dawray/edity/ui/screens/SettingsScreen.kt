@@ -53,7 +53,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.dawray.edity.data.ApiKey
 import com.dawray.edity.data.EdiLines
 import com.dawray.edity.data.SettingsStore
 import com.dawray.edity.data.SpeechQuality
@@ -64,9 +63,6 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
-    val keys = remember {
-        mutableStateMapOf<ApiKey, String>().apply { ApiKey.entries.forEach { put(it, store.key(it)) } }
-    }
     var musicFolder by remember { mutableStateOf(store.prefs.musicFolderUri) }
     var speech by remember { mutableStateOf(store.prefs.speechQuality) }
     val context = LocalContext.current
@@ -108,13 +104,9 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
         ) {
             Section("Stock photos") {
                 Text(
-                    "Your Unsplash key lets AI edits add matching photos. It is stored encrypted on this phone only and never leaves it except to ask Unsplash for photos.",
+                    "Free photos from Openverse and Wikimedia Commons. No account and no key: only the search words are sent. Edity only uses pictures that are free to use in your videos (public domain, CC0 and CC BY). For CC BY photos, the author's credit is on the photo's layer: paste it into your post's caption.",
                     style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted,
                 )
-                ApiKey.entries.forEach { k ->
-                    Spacer(Modifier.height(12.dp))
-                    KeyField(k, keys[k].orEmpty()) { keys[k] = it }
-                }
             }
 
             Spacer(Modifier.height(16.dp))
@@ -170,9 +162,8 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
             GoldenButton(
                 text = "Save",
                 onClick = {
-                    store.saveKeys(keys.toMap())
                     store.prefs.musicFolderUri = musicFolder
-                    scope.launch { snackbar.showSnackbar(EdiLines.keysSaved) }
+                    scope.launch { snackbar.showSnackbar(EdiLines.settingsSaved) }
                 },
             )
             Spacer(Modifier.height(24.dp))
@@ -198,39 +189,3 @@ private fun Section(title: String, content: @Composable () -> Unit) {
     }
 }
 
-@Composable
-private fun KeyField(key: ApiKey, value: String, onChange: (String) -> Unit) {
-    var visible by remember { mutableStateOf(false) }
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        label = { Text(if (key.optional) "${key.label} (optional)" else key.label) },
-        supportingText = { Text(key.hint) },
-        singleLine = true,
-        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-        trailingIcon = {
-            IconButton(onClick = { visible = !visible }) {
-                Icon(
-                    if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                    contentDescription = if (visible) "Hide key" else "Show key",
-                )
-            }
-        },
-        shape = RoundedCornerShape(12.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = EdityColors.Golden,
-            unfocusedBorderColor = EdityColors.SurfaceHigh,
-            focusedLabelColor = EdityColors.Golden,
-            unfocusedLabelColor = EdityColors.Muted,
-            cursorColor = EdityColors.Golden,
-            focusedTextColor = EdityColors.Cream,
-            unfocusedTextColor = EdityColors.Cream,
-            focusedSupportingTextColor = EdityColors.Muted,
-            unfocusedSupportingTextColor = EdityColors.Muted,
-            focusedTrailingIconColor = EdityColors.Muted,
-            unfocusedTrailingIconColor = EdityColors.Muted,
-        ),
-        modifier = Modifier.fillMaxWidth(),
-    )
-}

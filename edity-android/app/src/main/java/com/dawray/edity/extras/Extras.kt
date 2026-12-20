@@ -3,7 +3,6 @@ package com.dawray.edity.extras
 import android.content.Context
 import android.net.Uri
 import com.dawray.edity.audio.Bed
-import com.dawray.edity.data.ApiKey
 import com.dawray.edity.data.SettingsStore
 import com.dawray.edity.data.StylePreset
 import com.dawray.edity.look.FaceInfo
@@ -14,7 +13,7 @@ import com.dawray.edity.transcribe.AudioDecoder
 import java.io.File
 
 /**
- * Phase 4 on the phone: picks and analyses music, finds Unsplash photos, then
+ * Phase 4 on the phone: picks and analyses music, finds free stock photos (no key), then
  * mixes music and sound effects into the project's bed.wav. Each part is
  * optional: no music folder means no music, no internet means no photos.
  */
@@ -90,8 +89,6 @@ class Extras(
         pictureStyle: com.dawray.edity.style.PictureStyle?,
         learnedSpot: Pair<com.dawray.edity.look.Box, Double>?,
     ): List<FetchedPhoto> {
-        val unsplashKey = settings.key(ApiKey.Unsplash)
-        if (unsplashKey.isBlank()) return emptyList()
         val words = Timeline(plan).words()
         val duration = Timeline(plan).duration
         val count = if (pictureStyle != null) {
@@ -118,14 +115,14 @@ class Extras(
             h > w * 1.2 -> "portrait"
             else -> "squarish"
         }
-        val api = Unsplash(unsplashKey)
+        val api = StockPhotos()
         return picks.mapIndexedNotNull { i, pick ->
             report(0.88f + 0.06f * i / picks.size, "Finding a photo of \u201C${pick.query}\u201D…")
             runCatching {
                 val photo = api.search(pick.query, orientation) ?: return@runCatching null
                 val file = "photo${i + 1}.jpg"
                 val url = api.download(photo, w, h, File(dir, file))
-                FetchedPhoto(pick, url, file, photo.author, photo.authorUrl)
+                FetchedPhoto(pick, url, file, photo.credit, photo.pageUrl)
             }.getOrNull()
         }
     }

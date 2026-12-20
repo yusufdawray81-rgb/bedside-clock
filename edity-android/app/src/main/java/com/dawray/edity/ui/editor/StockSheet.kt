@@ -46,9 +46,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import com.dawray.edity.data.ApiKey
-import com.dawray.edity.data.SettingsStore
-import com.dawray.edity.extras.Unsplash
+import com.dawray.edity.extras.StockPhotos
 import com.dawray.edity.ui.components.rememberFileImage
 import com.dawray.edity.ui.theme.EdityColors
 import kotlinx.coroutines.Dispatchers
@@ -56,27 +54,26 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Overlay: a photo from your phone, or a free stock photo from Unsplash (needs your Unsplash key). */
+/** Overlay: a photo from your phone, or a free stock photo (Openverse / Wikimedia Commons, no key needed). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OverlaySheet(
     onFromPhone: () -> Unit,
-    onStock: (Unsplash.Photo, Unsplash) -> Unit,
+    onStock: (StockPhotos.Photo, StockPhotos) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val key = remember { SettingsStore(context).key(ApiKey.Unsplash) }
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<Unsplash.Photo>>(emptyList()) }
+    var results by remember { mutableStateOf<List<StockPhotos.Photo>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val api = remember(key) { if (key.isBlank()) null else Unsplash(key) }
-    val thumbs = remember { File(context.cacheDir, "unsplash").apply { mkdirs() } }
+    val api = remember { StockPhotos() }
+    val thumbs = remember { File(context.cacheDir, "stock").apply { mkdirs() } }
 
     fun search() {
         val q = query.trim()
-        if (q.isEmpty() || api == null || searching) return
+        if (q.isEmpty() || searching) return
         searching = true
         error = null
         scope.launch {
@@ -89,7 +86,7 @@ fun OverlaySheet(
             found.onSuccess {
                 results = it
                 if (it.isEmpty()) error = "No photos for \u201C$q\u201D. Try a simpler word."
-            }.onFailure { error = "Couldn't reach Unsplash. Check your internet and your key in Settings." }
+            }.onFailure { error = "Couldn't reach the photo libraries. Check your internet and try again." }
         }
     }
 
@@ -105,15 +102,9 @@ fun OverlaySheet(
                 Text("A photo from my phone", color = EdityColors.Golden)
             }
             Spacer(Modifier.height(16.dp))
-            Text("Stock photos from Unsplash", style = MaterialTheme.typography.titleMedium)
+            Text("Free stock photos", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
-            if (api == null) {
-                Text(
-                    "Add your free Unsplash key in Settings (on the Projects tab) to search millions of free photos.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = EdityColors.Muted,
-                )
-            } else {
+            run {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it.take(60) },
@@ -151,7 +142,7 @@ fun OverlaySheet(
                 }
                 if (results.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
-                    Text("Photos from Unsplash. The photographer is credited on the photo's layer.", style = MaterialTheme.typography.labelMedium, color = EdityColors.Muted)
+                    Text("Free photos from Openverse and Wikimedia Commons, no key needed. The author is credited on the photo's layer.", style = MaterialTheme.typography.labelMedium, color = EdityColors.Muted)
                 }
             }
         }

@@ -459,7 +459,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 1) {
         }
     }
     /** Downloads a stock photo into the project and adds it as a layer, with the photographer's credit. */
-    fun addStockPhoto(photo: com.dawray.edity.extras.Unsplash.Photo, api: com.dawray.edity.extras.Unsplash) {
+    fun addStockPhoto(photo: com.dawray.edity.extras.StockPhotos.Photo, api: com.dawray.edity.extras.StockPhotos) {
         state.runJob("Getting your photo…", ::say, { _ ->
             val name = "stock-${System.currentTimeMillis()}.jpg"
             val w = 1080
@@ -469,12 +469,12 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 1) {
             val layer = Layer(
                 id = state.newLayerId(), kind = Layer.PHOTO, start = start, end = minOf(start + 3.0, state.committed.duration).coerceAtLeast(start + TimelineOps.MIN_LENGTH),
                 x = 0.5, y = 0.45, scale = 0.6, file = name, aspect = w.toDouble() / h,
-                credit = "Photo by ${photo.author} on Unsplash",
+                credit = photo.credit,
             )
             TimelineOps.addLayer(state.committed, layer)
         }) { next ->
             next.layers.lastOrNull()?.let { state.selection = Selection.Layer(it.id) }
-            state.edi("Photo by ${photo.author} on Unsplash. Drag it where you want it.", 4)
+            state.edi(if (photo.needsCredit) "${photo.credit}. Drag it where you want it." else "Free to use. Drag it where you want it.", 4)
         }
     }
 

@@ -152,7 +152,7 @@ data class AudioFx(
 @Serializable
 data class Overlay(
     val type: String = "photo",
-    /** Unsplash image URL, kept for reference. */
+    /** Where the stock photo came from (its page online), kept for reference. */
     val url: String,
     /** Downloaded copy in the project folder. */
     val file: String,
@@ -162,7 +162,7 @@ data class Overlay(
     val box: List<Double>,
     /** Where captions sit while this photo shows (they move out of its way). */
     val captionY: Double? = null,
-    /** Unsplash attribution: photographer and link. */
+    /** Stock photo credit (author and licence) and its page. */
     val credit: String = "",
     val creditUrl: String = "",
     /** Fills the whole frame (a cut-away) instead of a framed card. */
@@ -232,7 +232,7 @@ data class Layer(
     val file: String = "",
     /** Picture width / height. */
     val aspect: Double = 1.0,
-    /** Photographer credit for stock photos ("Photo by X on Unsplash"). */
+    /** Photographer credit for stock photos ("Photo by X, CC BY 4.0, via Openverse"). */
     val credit: String = "",
 ) {
     val length: Double get() = end - start

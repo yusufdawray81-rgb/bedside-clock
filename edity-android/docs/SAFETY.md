@@ -10,13 +10,13 @@ Edity only goes online for these, each one started by you:
 | --- | --- | --- | --- |
 | Speech model (about 550 MB on "Best words", 57 MB on "Fast") | First time you add captions or use AI editing | Hugging Face (whisper.cpp page) | Nothing about you, just the download |
 | Edi's brain (1.6 GB) | Only when you tap "Download Edi's brain" and confirm | Hugging Face (Google's litert-community page) | Nothing about you, just the download |
-| Stock photos | Only if you typed an Unsplash key in Settings | Unsplash | Search words (yours in the Overlay tool, or words from your video in AI editing) |
+| Stock photos | When you search in the Overlay tool, or when an AI edit adds pictures | Openverse, then Wikimedia Commons if Openverse has nothing (no account, no key) | Search words only (yours, or words from your video in AI editing) |
 
 Your videos, voice, transcripts, style and projects never leave the phone. Transcription, face finding, cutouts, text reading in reference videos and Edi's brain all run on the phone.
 
 ## No secrets in the app
 
-- The only key is your optional Unsplash key. You type it in Settings; it is stored with Android's EncryptedSharedPreferences. It is never in the code or on GitHub.
+- Edity uses no API keys at all. Stock photos come from free libraries that need no account. An Unsplash key saved by an older version is wiped from the phone on first launch.
 - The repository is checked for keys before each phase is shipped.
 - The debug signing key in the repo is on purpose (agreed with the owner) so each build installs over the last. It can't be used to reach any account.
 

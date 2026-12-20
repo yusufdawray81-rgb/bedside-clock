@@ -107,3 +107,13 @@ Research notes: `docs/AI-RESEARCH.md`.
 - **Not added (on purpose):** voice cloning, avatars and eye-contact fixes need cloud models or would send your face and voice off the phone.
 - **Auto-reframe (wide footage, vertical video).** When an AI edit or a found clip comes from one landscape video, the 9:16 crop is centred on the speaker's face instead of the middle (kept inside the picture). Faces, captions, title and zooms are all placed in the reframed frame. Export slides the frame before cropping (`render/ReframeEffect`, which leaves non-wide clips alone); the preview shows the full-width picture slid the same way. Adding more clips to such a project turns reframe off, since new clips may be shaped differently.
 - **Ask Edi** now understands "script" / "cut words" (opens Script) and "remove the ums" (listens if needed, then cuts every um).
+
+## Stock photos without a key (2026-12-20)
+
+The owner asked for stock pictures with no key in the app at all.
+
+- **Unsplash is gone.** Pictures come from **Openverse** (WordPress's open library of Creative Commons pictures, keyless) and, when Openverse finds too few or its free daily limit is used up (about 10 searches a day without an account), from **Wikimedia Commons** (keyless). Both get a plain `User-Agent` naming the app; nothing about the owner is sent, only the search words.
+- **Only pictures free to use in a posted video:** public domain, CC0 and CC BY. Share-alike (BY-SA), non-commercial and unclear licences are skipped.
+- **Credit.** CC BY needs the author credited. The credit ("Photo by X, CC BY 2.0, via Openverse") is on the photo's layer and in the plan; Settings tells the owner to paste it into the post caption.
+- Photos are downloaded at full size (capped at 40 MB) and centre-cropped on the phone to the box size, since neither library crops for us.
+- The Unsplash key field is removed from Settings, and any saved key is wiped on first launch.
