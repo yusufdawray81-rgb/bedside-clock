@@ -10,7 +10,7 @@ import type { Project } from "@/lib/types";
 const STATUS_LABEL: Record<Project["status"], string> = {
   new: "Just started",
   transcribing: "Listening…",
-  editing: "Editing",
+  editing: "Transcript ready",
   exported: "Exported",
 };
 
@@ -53,7 +53,8 @@ export default function Home() {
         ) : (
           <ul className="flex flex-col gap-3">
             {projects.map((p) => (
-              <li key={p.id} className="card flex items-center gap-4 p-3">
+              <li key={p.id}>
+                <Link href={`/project?id=${p.id}`} className="card flex items-center gap-4 p-3">
                 <div
                   className={`shrink-0 overflow-hidden rounded-xl bg-sun/40 ${p.format === "short_9x16" ? "h-20 w-12" : "h-12 w-20"}`}
                   style={p.thumbnail ? { backgroundImage: `url(${p.thumbnail})`, backgroundSize: "cover" } : undefined}
@@ -64,6 +65,7 @@ export default function Home() {
                     {p.format === "short_9x16" ? "Short" : "YouTube"} · {STATUS_LABEL[p.status]}
                   </p>
                 </div>
+                </Link>
               </li>
             ))}
           </ul>

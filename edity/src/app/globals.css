@@ -75,3 +75,6 @@ html, body {
 @media (prefers-reduced-motion: reduce) {
   .edi *, .bubble { animation: none !important; }
 }
+
+.word-on { background: #FFC53D; }
+.card[aria-pressed="true"] { box-shadow: 0 0 0 4px #FF8A1F; }

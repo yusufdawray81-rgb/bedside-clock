@@ -1,5 +1,6 @@
 "use client";
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
+import { removeFromOpfs } from "./media/opfs";
 import type { Project, StyleCard } from "./types";
 
 // Everything lives on the phone. Nothing is stored on a server.
@@ -39,6 +40,20 @@ export async function saveProject(p: Project) {
 export async function deleteProject(id: string) {
   const db = await getDB();
   await db.delete("projects", id);
+  await removeFromOpfs(`projects/${id}`);
+}
+
+export async function getProject(id: string): Promise<Project | undefined> {
+  return (await getDB()).get("projects", id);
+}
+
+/** AI results, keyed by a hash of what was sent, so free quota is never spent twice. */
+export async function cacheGet<T>(key: string): Promise<T | undefined> {
+  return (await (await getDB()).get("aiCache", key))?.value as T | undefined;
+}
+
+export async function cacheSet(key: string, value: unknown) {
+  await (await getDB()).put("aiCache", { key, value, createdAt: Date.now() });
 }
 
 /** Wipes projects, style cards, AI cache and every video file in OPFS. */

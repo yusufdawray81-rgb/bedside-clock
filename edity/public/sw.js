@@ -1,7 +1,7 @@
 // Edity service worker: makes the app installable and opens fast.
 // Video files live in OPFS, never here. API calls are never cached.
-const CACHE = "edity-v1";
-const SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
+const CACHE = "edity-v2";
+const SHELL = ["/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {}));
