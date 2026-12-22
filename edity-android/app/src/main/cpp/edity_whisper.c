@@ -23,7 +23,7 @@ Java_com_dawray_edity_transcribe_WhisperLib_freeContext(JNIEnv *env, jobject thi
 
 JNIEXPORT jbyteArray JNICALL
 Java_com_dawray_edity_transcribe_WhisperLib_transcribe(
-        JNIEnv *env, jobject thiz, jlong ptr, jfloatArray audio, jint threads, jint beam) {
+        JNIEnv *env, jobject thiz, jlong ptr, jfloatArray audio, jint threads, jint beam, jstring prompt) {
     struct whisper_context *ctx = (struct whisper_context *)(intptr_t)ptr;
     if (ctx == NULL) return NULL;
 
@@ -45,11 +45,16 @@ Java_com_dawray_edity_transcribe_WhisperLib_transcribe(
     // Keep "um" and "uh" so Edity can find and cut them.
     p.suppress_nst = false;
     // Whisper tends to tidy fillers away; a filler-heavy prompt makes it write them down.
-    p.initial_prompt = "Um, so, uh, I mean, like, you know, um, okay.";
+    // The caller adds names and words the owner uses, so they're spelled right.
+    const char *hint = (*env)->GetStringUTFChars(env, prompt, NULL);
+    p.initial_prompt = hint;
+    // Remind it in every 30 s window, not only the first, or later "um"s are tidied away again.
+    p.carry_initial_prompt = true;
 
     jsize n = (*env)->GetArrayLength(env, audio);
     jfloat *samples = (*env)->GetFloatArrayElements(env, audio, NULL);
     int rc = whisper_full(ctx, p, samples, n);
+    (*env)->ReleaseStringUTFChars(env, prompt, hint);
     (*env)->ReleaseFloatArrayElements(env, audio, samples, JNI_ABORT);
     if (rc != 0) return NULL;
 

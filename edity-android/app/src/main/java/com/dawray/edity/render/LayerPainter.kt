@@ -17,7 +17,7 @@ import java.io.File
 /** Fonts offered in the Text tool and captions: id to name (details in presets/PresetLibrary). */
 val LayerFonts: List<Pair<String, String>> = com.dawray.edity.presets.PresetLibrary.fonts.map { it.id to it.name }
 
-/** The bundled font file for a font id, or null for system fonts and Montserrat (an asset). */
+/** The bundled font file for a font id, or null for system fonts and the ones kept as assets. */
 fun fontRes(id: String): Int? = when (id) {
     "poppins" -> R.font.poppins_extrabold
     "bebas" -> R.font.bebas_neue
@@ -32,7 +32,6 @@ fun fontRes(id: String): Int? = when (id) {
     "marker" -> R.font.permanent_marker
     "pacifico" -> R.font.pacifico
     "oswald" -> R.font.oswald_bold
-    "inter" -> R.font.inter_extrabold
     "playfair" -> R.font.playfair_extrabold
     "caveat" -> R.font.caveat
     "classic" -> R.font.nunito
@@ -63,6 +62,11 @@ class LayerPainter(private val context: Context, private val dir: File?) {
             "montserrat" -> runCatching {
                 Typeface.Builder(context.assets, "fonts/montserrat.ttf").setFontVariationSettings("'wght' ${weight.coerceIn(100, 900)}").build()
             }.getOrNull() ?: Typeface.DEFAULT_BOLD
+            // Inter's letters get wider apart and simpler at small sizes; captions are big, so ask for the display cut.
+            "inter" -> runCatching {
+                Typeface.Builder(context.assets, "fonts/inter.ttf").setFontVariationSettings("'wght' ${weight.coerceIn(100, 900)}, 'opsz' 28").build()
+            }.getOrNull() ?: Typeface.DEFAULT_BOLD
+            "tinos" -> runCatching { Typeface.createFromAsset(context.assets, "fonts/tinos.ttf") }.getOrNull() ?: Typeface.SERIF
             "classic" -> {
                 val base = ResourcesCompat.getFont(context, R.font.nunito) ?: Typeface.DEFAULT_BOLD
                 if (Build.VERSION.SDK_INT >= 28) Typeface.create(base, 900, false) else Typeface.create(base, Typeface.BOLD)

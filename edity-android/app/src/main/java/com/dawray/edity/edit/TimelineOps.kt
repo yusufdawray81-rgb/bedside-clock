@@ -99,8 +99,18 @@ object TimelineOps {
                 val s = shift(l.start)
                 l.copy(start = s, end = maxOf(s + MIN_LENGTH, shift(l.end)))
             },
-            overlays = plan.overlays.map { o -> o.copy(t = shift(o.t)) },
-            zooms = plan.zooms.map { z -> z.copy(t = shift(z.t)) },
+            overlays = plan.overlays.map { o ->
+                val s = shift(o.t)
+                o.copy(t = s, d = if (o.look == "cluster") (shift(o.t + o.d) - s).coerceAtLeast(MIN_LENGTH) else o.d)
+            },
+            sfx = plan.sfx.map { it.copy(t = shift(it.t)) },
+            // A framing that spans the change grows or shrinks with its shot, so there's never a gap back to wide.
+            zooms = plan.zooms.map { z ->
+                val s = shift(z.t)
+                z.copy(t = s, d = if (z.ease == com.dawray.edity.look.Zooms.EASE) z.d else (shift(z.t + z.d) - s).coerceAtLeast(0.0))
+            }.filter { it.d > 0.02 },
+            transitions = plan.transitions.map { it.copy(t = shift(it.t)) },
+            hook = plan.hook?.let { h -> h.copy(start = shift(h.start), end = maxOf(shift(h.start) + MIN_LENGTH, shift(h.end))) },
         )
     }
 

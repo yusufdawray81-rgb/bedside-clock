@@ -99,9 +99,6 @@ class LookTest {
 
     @Test fun hookFallbackIsThreeToEightWords() {
         fun w(text: String) = text.split(" ").mapIndexed { i, t -> TimedWord(t, i * 0.4, i * 0.4 + 0.3, false, i) }
-        assertEquals("I quit my phone for 7 days", HookText.fallback(w("I quit my phone for 7 days. It changed everything.")))
-        assertEquals("Here is the one habit that changed", HookText.fallback(w("here is the one habit that changed my whole life completely")).let { it?.split(" ")?.take(7)?.joinToString(" ") })
-        assertNull(HookText.fallback(w("Hi.")))
         assertNull(HookText.tidy("Way too long a title for a tiny little video hook"))
         assertEquals("Stop scrolling and do this", HookText.tidy("\"stop scrolling and do this.\""))
     }

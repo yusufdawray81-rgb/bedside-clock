@@ -250,6 +250,8 @@ object StyleLearner {
         // Zooms and photos: move the rate towards what was kept.
         val minutes = (after.duration / 60.0).coerceAtLeast(0.1)
         if (after.zooms.size != before.zooms.size) {
+            // Took most of the closer shots out: hold each framing for longer next time.
+            p.framing?.let { f -> p = p.copy(framing = f.copy(shot = round((f.shot * if (after.zooms.size < before.zooms.size) 1.3 else 0.85).coerceIn(0.8, 8.0)))) }
             p = p.copy(zoomsPerMinute = round(towards(p.zoomsPerMinute, after.zooms.size / minutes)))
             val d = after.zooms.size - before.zooms.size
             notes += if (d < 0) "removed ${-d} zoom${if (d < -1) "s" else ""}" else "added $d zoom${if (d > 1) "s" else ""}"

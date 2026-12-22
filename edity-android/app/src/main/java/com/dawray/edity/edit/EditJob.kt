@@ -27,6 +27,8 @@ import com.dawray.edity.plan.MontageCut
 import com.dawray.edity.plan.VideoKind
 import com.dawray.edity.extras.TrackInfo
 import com.dawray.edity.plan.Source
+import com.dawray.edity.plan.Speech
+import com.dawray.edity.plan.Tidy
 import com.dawray.edity.plan.Word
 import com.dawray.edity.transcribe.AudioDecoder
 import com.dawray.edity.transcribe.ModelStore
@@ -109,6 +111,8 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         val sources: List<Source>,
         val words: List<Word>,
         val audio: Map<String, FloatArray>,
+        /** How loud each 10 ms of each source is, for cutting exactly where the voice stops. */
+        val levels: Map<String, DoubleArray>,
         val profile: StyleProfile?,
         val styles: StyleStore,
         val brain: Brain,
@@ -149,10 +153,12 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         val sources = clips.mapIndexed { i, uri -> Source("c${i + 1}", uri, durationOf(Uri.parse(uri))) }
         require(sources.any { it.duration > 0.0 }) { "I couldn't open that video." }
 
+        val spellings = SettingsStore(ctx).prefs.spellings
         val words = mutableListOf<Word>()
+        val levels = mutableMapOf<String, DoubleArray>()
         val audio = mutableMapOf<String, FloatArray>()
         val transcriber = try {
-            Transcriber(models.file.path, models.beam)
+            Transcriber(models.file.path, models.beam, spellings)
         } catch (e: IllegalStateException) {
             models.delete()
             throw e
@@ -163,10 +169,15 @@ class EditJob(app: Application) : AndroidViewModel(app) {
                 report(Step.Transcribe, base + share * i, if (sources.size == 1) "Listening to every word…" else "Listening to clip ${i + 1} of ${sources.size}…")
                 val samples = AudioDecoder.decode(ctx, Uri.parse(source.uri))
                 audio[source.id] = samples
-                words += whisper.words(source.id, samples)
+                levels[source.id] = Speech.levels(samples, 16_000)
+                val heard = whisper.words(source.id, samples)
+                val full = whisper.fillGaps(source.id, samples, heard) {
+                    report(Step.Transcribe, base + share * (i + 0.85f), "Checking a part you said twice…")
+                }
+                words += Tidy.words(full, spellings)
             }
         }
-        return Prepared(sources, words, audio, profile, styles, Brain(ctx))
+        return Prepared(sources, words, audio, levels, profile, styles, Brain(ctx))
     }
 
     /** Where the face is in each source, found once and shared by every clip. */
@@ -206,7 +217,7 @@ class EditJob(app: Application) : AndroidViewModel(app) {
                 return finish(prep, cut, styleId, 0.84f, 0.98f, kind = kind, track = track)
             }
             report(Step.Cut, 0.8f)
-            val cut = CleanCut.plan(cutStyle, prep.sources, prep.words, CleanCut.Settings(maxSilence = answers.silence(prep.profile?.maxSilence ?: 0.4)))
+            val cut = CleanCut.plan(cutStyle, prep.sources, prep.words, CleanCut.pace(answers.silence(prep.profile?.maxSilence ?: 0.4)), prep.levels)
             // Clips with no talking are b-roll: keep their best few seconds, not the whole thing.
             val trimmed = cut.copy(segments = MontageCut.trimBroll(cut.segments, prep.sources, VideoKind.silentSources(prep.sources, cut.words)))
             return finish(prep, trimmed, styleId, 0.82f, 0.98f, kind = kind)
@@ -236,7 +247,8 @@ class EditJob(app: Application) : AndroidViewModel(app) {
                     if (prep.profile != null) StyleProfile.ID else presetDefault,
                     prep.sources,
                     inside,
-                    CleanCut.Settings(maxSilence = answers.silence(prep.profile?.maxSilence ?: 0.4)),
+                    CleanCut.pace(answers.silence(prep.profile?.maxSilence ?: 0.4)),
+                    prep.levels,
                 )
                 val name = "Clip ${i + 1}: " + clip.opening.split(" ").take(6).joinToString(" ").trimEnd(',', '.', '?', '!')
                 ids += finish(prep, cut.copy(name = name), presetDefault, from, to, quiet = true, kind = kind)
@@ -295,8 +307,9 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         val kinded = cut.copy(reframe = reframe, kind = kind.kind.id, kindWhy = kind.why.ifBlank { null })
         var looked = LookBuilder.apply(kinded, style, prep.audio, lookFaces, aiHook)
         if (profile != null) {
-            val anchor = if (!talking) null else if (reframe != null) eyes else face?.let { it.eyeX to it.eyeY }
-            looked = StyleApply.apply(looked, profile, anchor)
+            val anchor = if (talking) eyes else null
+            val shown = face?.let { Layout.toOutput(it.box, it.frameW, it.frameH, outW, outH, reframe?.cx ?: 0.5) }?.takeIf { talking }
+            looked = StyleApply.apply(looked, profile, anchor, shown)
         } else if (!answers.isDefault) {
             // No learned style yet: the answers still change caption size and the title.
             looked = looked.copy(

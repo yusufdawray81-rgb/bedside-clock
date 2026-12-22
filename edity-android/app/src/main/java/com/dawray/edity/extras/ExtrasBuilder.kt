@@ -16,6 +16,9 @@ import kotlin.math.abs
 /** A photo that was found and downloaded for a pick. */
 data class FetchedPhoto(val pick: PhotoPick, val url: String, val file: String, val credit: String, val creditUrl: String)
 
+/** A group of photos that was found for a sentence, in the order they pop in. */
+data class FetchedCluster(val plan: ClusterPlan, val photos: List<FetchedPhoto>)
+
 /**
  * Phase 4 "Extras": music (with beat-matched start), photos and sound effects
  * added to a plan. Pure Kotlin; downloading and decoding happen elsewhere.
@@ -35,6 +38,8 @@ object ExtrasBuilder {
         full: Boolean = false,
         /** Sound effects as the owner's references use them; null uses Edity's own habits. */
         sfxStyle: com.dawray.edity.style.SfxStyle? = null,
+        /** Photo groups (used instead of [photos] when the style has them). */
+        clusters: List<FetchedCluster> = emptyList(),
     ): EditPlan {
         val timeline = Timeline(plan)
         val duration = timeline.duration
@@ -61,7 +66,7 @@ object ExtrasBuilder {
         // Photos pop on their word, nudged onto the beat when one is close.
         val hookBox = plan.hook?.let { Layout.hookBox(it.top) }
         val place = spot ?: Photos.place(faces, hookBox)
-        val overlays = if (place == null) emptyList() else photos.map { p ->
+        val single = if (place == null) emptyList() else photos.map { p ->
             val (box, captionY) = place
             val t = Beats.snap(p.pick.word.start, beats)
             Overlay(
@@ -77,13 +82,17 @@ object ExtrasBuilder {
             )
         }
 
-        // Zooms land on the beat too, when one is close.
-        val zooms = plan.zooms.map { it.copy(t = round(Beats.snap(it.t, beats))) }
+        val grouped = clusters.flatMap { c -> clusterOverlays(plan, c, faces) }
+
+        val overlays = (single + grouped).sortedBy { it.t }
+
+        // Zooms land on the beat too, when one is close. Shot-by-shot framing stays on its cuts.
+        val zooms = plan.zooms.map { if (it.ease != com.dawray.edity.look.Zooms.EASE) it else it.copy(t = round(Beats.snap(it.t, beats))) }
 
         val sfx = if (sfxStyle != null && sfxStyle.learned) learnedSfx(plan, zooms, overlays, cuts, sfxStyle) else {
             // Edity's own habits: whoosh into each zoom, pop on each photo and on key words.
             val cues = mutableListOf<SfxCue>()
-            zooms.forEach { cues += SfxCue(Sfx.WHOOSH, round((it.t - 0.12).coerceAtLeast(0.0))) }
+            zooms.filter { it.ease == com.dawray.edity.look.Zooms.EASE }.forEach { cues += SfxCue(Sfx.WHOOSH, round((it.t - 0.12).coerceAtLeast(0.0))) }
             overlays.forEach { cues += SfxCue(Sfx.POP, it.t) }
             // Each transition plays its own sound from the preset library, unless a whoosh is already there.
             com.dawray.edity.presets.AutoPresets.transitionSounds(plan.transitions).forEach { cue ->
@@ -122,7 +131,7 @@ object ExtrasBuilder {
         cuts.filter { c -> fancy.none { abs(it - c) < 0.05 } }.forEach { moments += it to "cut" }
         plan.transitions.forEach { moments += it.t to "transition" }
         // Jump-zoom cuts stand in for cuts; smooth punch-ins are zooms.
-        zooms.forEach { moments += it.t to if (it.ease == com.dawray.edity.look.Zooms.CUT) "cut" else "zoom" }
+        zooms.forEach { moments += it.t to if (it.ease == com.dawray.edity.look.Zooms.EASE) "zoom" else "cut" }
         overlays.forEach { moments += it.t to "picture" }
         plan.layers.filter { it.id.startsWith("popup") }.forEach { moments += it.start to "popup" }
         val owed = mutableMapOf<String, Double>()
@@ -148,6 +157,30 @@ object ExtrasBuilder {
             }
         }
         return out.sortedBy { it.t }
+    }
+
+    /** One overlay per photo of a group: side by side under the chin, all leaving together. */
+    fun clusterOverlays(plan: EditPlan, c: FetchedCluster, faces: List<Box>): List<Overlay> {
+        val captionY = plan.captions?.y ?: 0.745
+        val boxes = Clusters.boxes(c.photos.size, captionY, biggestFace(plan, faces)) ?: return emptyList()
+        return c.photos.mapIndexed { k, p ->
+            val b = boxes[k]
+            val t = c.plan.at[k]
+            Overlay(
+                url = p.url, file = p.file, t = round(t), d = round(c.plan.end - t),
+                box = listOf(b.left, b.top, b.width, b.height).map(::round),
+                credit = p.credit, creditUrl = p.creditUrl, tilt = Clusters.tilt(k), look = "cluster",
+            )
+        }
+    }
+
+    /** The face at its biggest: punched in, it reaches further down than the camera saw it. */
+    fun biggestFace(plan: EditPlan, faces: List<Box>): Box? {
+        val face = faces.reduceOrNull(Box::union) ?: return null
+        val z = plan.zooms.maxByOrNull { it.scale } ?: return face
+        fun x(v: Double) = z.cx + (v - z.cx) * z.scale
+        fun y(v: Double) = z.cy + (v - z.cy) * z.scale
+        return Box(x(face.left), y(face.top), x(face.right), y(face.bottom))
     }
 
     /** Speech on the output timeline, for ducking. */

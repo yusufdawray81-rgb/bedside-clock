@@ -14,20 +14,130 @@ object CleanCut {
         /** A retake must start within this many seconds of the earlier take (PRD: 30 s). */
         val retakeWindow: Double = 30.0,
         /** Breathing room kept before the first and after the last word of each kept part. */
-        val padBefore: Double = 0.06,
-        val padAfter: Double = 0.10,
+        val padBefore: Double = 0.05,
+        val padAfter: Double = 0.08,
+        /** Room after a finished sentence, a beat longer than mid-thought. */
+        val padSentence: Double = 0.13,
+    )
+
+    /** Settings that keep about [pause] seconds at most between phrases. */
+    fun pace(pause: Double): Settings = Settings(
+        maxSilence = pause,
+        padBefore = (pause * 0.2).coerceIn(0.03, 0.06),
+        padAfter = (pause * 0.3).coerceIn(0.05, 0.12),
+        padSentence = (pause * 0.5).coerceIn(0.07, 0.25),
     )
 
     private val fillers = setOf("um", "umm", "uh", "uhh", "uhm", "erm", "er", "ah", "hmm", "mm", "mhm")
 
-    fun plan(styleId: String, sources: List<Source>, words: List<Word>, settings: Settings = Settings()): EditPlan {
-        val marked = markRetakes(sources, markFillers(words), settings)
+    /**
+     * [levels] is each source's loudness ([Speech.levels]). With it, word times
+     * are first moved onto the sound, so pauses are found and cut where they
+     * really are. Without it the words' own times are trusted.
+     */
+    fun plan(
+        styleId: String,
+        sources: List<Source>,
+        words: List<Word>,
+        settings: Settings = Settings(),
+        levels: Map<String, DoubleArray> = emptyMap(),
+    ): EditPlan {
+        val timed = align(words, levels)
+        val marked = markStumbles(markRetakes(sources, markRestarts(markFillers(timed)), settings))
         return EditPlan(
             styleId = styleId,
             sources = sources,
             segments = segments(sources, marked, settings),
             words = marked,
         )
+    }
+
+    /** Every clip's words moved onto its sound. */
+    fun align(words: List<Word>, levels: Map<String, DoubleArray>): List<Word> =
+        if (levels.isEmpty()) words else words.groupBy { it.src }.flatMap { (src, ws) ->
+            levels[src]?.let { Speech.align(ws, Speech.spans(it)) } ?: ws
+        }
+
+    private val little = setOf(
+        "a", "an", "the", "to", "of", "for", "in", "on", "at", "and", "or", "but", "so", "is", "are", "was", "be", "it", "its", "i", "you", "we", "they", "he", "she",
+        "your", "my", "me", "this", "that", "do", "with", "as", "if", "some", "something", "then", "just", "will", "can",
+    )
+
+    /**
+     * Marks false starts: a line begun, fumbled, and begun again with the same
+     * words ("Spend one hour a day to something for... Spend one hour a day
+     * building something"). Everything from the first go to the second is cut.
+     * Lines that only open the same way on purpose ("I want you to eat well.
+     * I want you to sleep.") say something new after the opening, so they stay.
+     */
+    fun markRestarts(words: List<Word>, window: Double = 20.0): List<Word> {
+        val kept = words.indices.filter { words[it].cut == null && normalize(words[it].text).isNotEmpty() }
+        val tokens = kept.map { same(normalize(words[it].text)) }
+        val cut = mutableSetOf<Int>()
+        for (j in 3 until kept.size) {
+            if (j in cut) continue
+            // The latest earlier place that opens with the same words.
+            for (i in j - 3 downTo 0) {
+                val a = words[kept[i]]
+                val b = words[kept[j]]
+                if (a.src != b.src || b.t - a.t > window) break
+                if (i in cut) continue
+                // It has to be the start of something: the first word, or after a pause or full stop.
+                val before = if (i > 0) words[kept[i - 1]] else null
+                if (before != null && before.src == a.src && a.t - before.end < 0.12 && before.text.trimEnd().last() !in ".?!,") continue
+                var n = 0
+                while (i + n < j && j + n < kept.size && tokens[i + n] == tokens[j + n]) n++
+                if (n < 3 || (0 until n).count { tokens[i + it] !in little } < 1) continue
+                val left = (i + n until j).map { tokens[it] }.filter { it !in little }.distinct()
+                // How far the second go gets before its line ends.
+                var end = j + n
+                while (end < kept.size && end < j + 25) { end++; if (words[kept[end - 1]].text.trimEnd().last() in ".?!") break }
+                val again = tokens.subList(j, end).toSet()
+                val fresh = left.count { it !in again }
+                val finished = words[kept[j - 1]].text.trimEnd().last() in ".?!"
+                val fumbled = left.isEmpty() || fresh * 5 <= left.size * 2 || (!finished && left.size <= 2)
+                // A finished line that is as long as the new one and has its own words is a line of its own.
+                if (!fumbled) continue
+                for (k in i until j) cut += k
+                break
+            }
+        }
+        if (cut.isEmpty()) return words
+        val gone = cut.map { kept[it] }.toSet()
+        return words.mapIndexed { k, w -> if (k in gone) w.copy(cut = "retake") else w }
+    }
+
+    private val digits = mapOf("one" to "1", "two" to "2", "three" to "3", "four" to "4", "five" to "5", "six" to "6", "seven" to "7", "eight" to "8", "nine" to "9", "ten" to "10")
+    private fun same(token: String) = digits[token] ?: token
+
+    /** Words people do say twice on purpose. */
+    private val doubles = setOf("very", "really", "so", "no", "yes", "yeah", "that", "had", "bye", "ha", "go", "more", "never", "again", "many", "much", "long", "way")
+
+    /**
+     * Marks stumbles inside a sentence: the same words said twice in a row
+     * ("spend one, spend one hour", "I I think"). The first go is cut.
+     */
+    fun markStumbles(words: List<Word>): List<Word> {
+        val kept = words.indices.filter { words[it].cut == null && normalize(words[it].text).isNotEmpty() }
+        val tokens = kept.map { normalize(words[it].text) }
+        val cut = mutableSetOf<Int>()
+        var i = 0
+        while (i < kept.size) {
+            var hit = 0
+            for (n in min(6, (kept.size - i) / 2) downTo 1) {
+                val same = (0 until n).all { tokens[i + it] == tokens[i + n + it] }
+                if (!same || words[kept[i]].src != words[kept[i + 2 * n - 1]].src) continue
+                if (words[kept[i + n]].t - words[kept[i + n - 1]].end > 3.0) continue
+                if (n == 1 && (tokens[i] in doubles || tokens[i].any { it.isDigit() })) continue
+                // "day by day by day" and lists that end each line the same are not stumbles.
+                if (n > 1 && words[kept[i + n - 1]].text.trimEnd().last() in ".!?") continue
+                hit = n
+                break
+            }
+            for (k in 0 until hit) cut += kept[i + k]
+            i += max(1, hit)
+        }
+        return if (cut.isEmpty()) words else words.mapIndexed { k, w -> if (k in cut) w.copy(cut = "stumble") else w }
     }
 
     /** Lowercase letters, digits and apostrophes only: "Um," -> "um". */
@@ -155,7 +265,8 @@ object CleanCut {
                 val s = runStart ?: return
                 val e = runEnd ?: return
                 val from = max(max(0.0, lowerLimit), s.t - settings.padBefore)
-                val to = min(min(source.duration, upperLimit), e.end + settings.padAfter)
+                val pad = if (e.text.trimEnd().lastOrNull()?.let { it in ".?!" } == true) settings.padSentence else settings.padAfter
+                val to = min(min(source.duration, upperLimit), e.end + pad)
                 if (to > from) result += Segment(source.id, round(from), round(to))
                 runStart = null
                 runEnd = null
@@ -168,8 +279,8 @@ object CleanCut {
                 }
                 val last = runEnd
                 if (last != null && w.t - last.end > settings.maxSilence) {
-                    // Split the silence evenly between the two parts' padding.
-                    close(upperLimit = w.t)
+                    // The pause goes; each side keeps a breath of its own.
+                    close(upperLimit = w.t - settings.padBefore)
                     lowerLimit = last.end
                 }
                 if (runStart == null) runStart = w

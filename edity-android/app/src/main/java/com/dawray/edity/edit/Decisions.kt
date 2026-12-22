@@ -38,7 +38,7 @@ object Decisions {
         plan.hook?.let { h ->
             out += Title(
                 "Title: \u201C${h.text}\u201D",
-                if (h.source == "edi") "I wrote it from what you say, to hook people in the first seconds." else "Your opening words, shown big so people stay past the first seconds.",
+                if (h.source == "edi" || h.source == "rules") "I wrote it from your opening line. It stays up while you say it." else "Your opening words, shown big so people stay past the first seconds.",
             )
         }
         // Cut words, in runs of the same reason.
@@ -50,6 +50,7 @@ object Decisions {
             val text = ws.joinToString(" ") { it.text.trim() }.let { if (it.length > 60) it.take(57) + "…" else it }
             out += when (reason) {
                 "filler" -> CutWords(run.toList(), reason, "Cut \u201C$text\u201D", "A filler word. Cutting it makes you sound sharper.")
+                "stumble" -> CutWords(run.toList(), reason, "Cut a stumble: \u201C$text\u201D", "You said these words twice in a row. I kept the second go.")
                 "retake" -> CutWords(run.toList(), reason, "Cut a take: \u201C$text\u201D", "You said this line more than once. I kept the cleanest, most complete take.")
                 else -> CutWords(run.toList(), reason, "Cut \u201C$text\u201D", "Cut while editing.")
             }
@@ -64,11 +65,11 @@ object Decisions {
         plan.zooms.forEachIndexed { i, z ->
             out += ZoomAt(
                 i, z.t, "Zoom in at ${clock(z.t)}",
-                if (z.ease == "cut") "A jump cut to keep the pace up, like your reference videos." else "You stress a word here, so I punch in to make it land.",
+                if (z.ease == "push") "The opening creeps in slowly, so something moves from the first frame." else if (z.ease == "cut") "A closer shot on the cut, with your eyes at the same height, so the cut looks meant." else "You stress a word here, so I punch in to make it land.",
             )
         }
         plan.overlays.forEachIndexed { i, o ->
-            out += PhotoAt(i, o.t, "Photo at ${clock(o.t)}", "Shows what you're talking about. ${o.credit}".trim())
+            out += PhotoAt(i, o.t, "Photo at ${clock(o.t)}", "Shows what you're saying here. ${o.credit}".trim())
         }
         return out.sortedBy { it.at ?: Double.MAX_VALUE }
     }

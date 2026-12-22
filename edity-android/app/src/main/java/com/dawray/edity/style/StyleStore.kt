@@ -3,7 +3,10 @@ package com.dawray.edity.style
 import android.content.Context
 import com.dawray.edity.ai.Brain
 import com.dawray.edity.ai.Prompts
+import com.dawray.edity.data.AppPrefs
+import com.dawray.edity.data.Reference
 import com.dawray.edity.data.References
+import com.dawray.edity.data.SettingsStore
 import com.dawray.edity.plan.EditPlan
 import java.io.File
 
@@ -12,10 +15,21 @@ import java.io.File
  * each reference video (so only new videos are studied), plus a copy of each
  * AI edit to compare the owner's fixes against.
  */
-class StyleStore(private val context: Context) {
-    private val file = File(context.filesDir, "style.json")
+class StyleStore(private val context: Context, val source: String = SettingsStore(context).prefs.styleSource) {
+    /** Each choice keeps its own file, so a fix to "My style" never leaks into a copied video, or back. */
+    private val file = File(
+        context.filesDir,
+        when {
+            source == AppPrefs.STYLE_MIX -> "style.json"
+            source.startsWith(AppPrefs.STYLE_REF) -> "style-${source.removePrefix(AppPrefs.STYLE_REF)}.json"
+            else -> "style-house.json"
+        },
+    )
+    private val house: Boolean get() = source == AppPrefs.STYLE_HOUSE
 
-    fun load(): StyleProfile? = runCatching { StyleProfile.fromJson(file.readText()) }.getOrNull()
+    /** The style AI edits use now. "My style" is always there; the others once their videos are studied. */
+    fun load(): StyleProfile? =
+        runCatching { StyleProfile.fromJson(file.readText()) }.getOrNull() ?: if (house) MyStyle.profile else null
 
     fun save(profile: StyleProfile) {
         val tmp = File(file.path + ".tmp")
@@ -23,11 +37,21 @@ class StyleStore(private val context: Context) {
         tmp.renameTo(file)
     }
 
+    /** The videos this choice learns from. */
+    private fun videos(): List<Reference> {
+        val all = References(context).list()
+        return when {
+            house -> emptyList()
+            source.startsWith(AppPrefs.STYLE_REF) -> all.filter { it.file.nameWithoutExtension == source.removePrefix(AppPrefs.STYLE_REF) }
+            else -> all
+        }
+    }
+
     /** True when there are reference videos that haven't been studied yet (or one was removed). */
     fun needsLearning(): Boolean {
-        val refs = References(context).list()
-        val profile = load()
-        return refs.any { !statsFile(it.file).isFile } || (profile?.references ?: 0) != refs.size
+        val refs = videos()
+        if (house) return false
+        return refs.any { !statsFile(it.file).isFile } || (load()?.references ?: 0) != refs.size
     }
 
     /**
@@ -35,9 +59,13 @@ class StyleStore(private val context: Context) {
      * learned from fixes. Blocking; [onProgress] gets 0..1 and a line to show.
      */
     fun learn(onProgress: (Float, String) -> Unit): StyleProfile {
-        val refs = References(context).list()
+        if (house) return MyStyle.profile.also(::save)
+        val refs = videos()
         // Measurements from an older version of Edity are studied again.
-        refs.forEach { File(it.file.parentFile, it.file.nameWithoutExtension + ".json").delete() }
+        refs.forEach { r ->
+            r.file.parentFile?.listFiles { f: File -> f.extension == "json" && f.name.startsWith(r.file.nameWithoutExtension + ".") && f != statsFile(r.file) }
+                ?.forEach { it.delete() }
+        }
         val analyzer = RefAnalyzer(context)
         val stats = refs.mapIndexedNotNull { i, ref ->
             val cached = statsFile(ref.file)
@@ -78,7 +106,7 @@ class StyleStore(private val context: Context) {
     fun learnFromExport(projectDir: File, finished: EditPlan): String? {
         val baseFile = File(projectDir, AI_FILE)
         val before = runCatching { EditPlan.fromJson(baseFile.readText()) }.getOrNull() ?: return null
-        val profile = load() ?: StyleProfile()
+        val profile = load() ?: MyStyle.profile
         val updated = StyleLearner.learnFromFix(profile, before, finished)
         baseFile.writeText(finished.toJson())
         if (updated == profile) return null

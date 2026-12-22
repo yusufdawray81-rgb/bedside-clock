@@ -14,7 +14,7 @@ import com.dawray.edity.look.FaceInfo
 
 object FaceFinder {
     /** Looks at a few frames spread through the clip. Null if no face is found (or the clip can't be read). */
-    fun find(context: Context, uri: Uri, durationSec: Double, samples: Int = 5): FaceInfo? {
+    fun find(context: Context, uri: Uri, durationSec: Double, samples: Int = 7): FaceInfo? {
         val detector = FaceDetection.getClient(
             FaceDetectorOptions.Builder()
                 .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
@@ -24,7 +24,7 @@ object FaceFinder {
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(context, uri)
-            var union: Box? = null
+            val boxes = mutableListOf<Box>()
             val eyesX = mutableListOf<Double>()
             val eyesY = mutableListOf<Double>()
             var w = 0
@@ -40,7 +40,7 @@ object FaceFinder {
                 val face = faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() } ?: continue
                 val b = face.boundingBox
                 val box = Box(b.left.toDouble() / w, b.top.toDouble() / h, b.right.toDouble() / w, b.bottom.toDouble() / h)
-                union = union?.union(box) ?: box
+                boxes += box
                 val left = face.getLandmark(FaceLandmark.LEFT_EYE)?.position
                 val right = face.getLandmark(FaceLandmark.RIGHT_EYE)?.position
                 if (left != null && right != null) {
@@ -51,7 +51,10 @@ object FaceFinder {
                     eyesY += box.top + box.height * 0.4
                 }
             }
-            val found = union ?: return null
+            if (boxes.isEmpty()) return null
+            // The usual spot, not everywhere the head ever went: one look down shouldn't push the captions away.
+            fun mid(of: (Box) -> Double) = boxes.map(of).sorted()[boxes.size / 2]
+            val found = Box(mid { it.left }, mid { it.top }, mid { it.right }, mid { it.bottom })
             return FaceInfo(
                 box = Box(found.left.coerceIn(0.0, 1.0), found.top.coerceIn(0.0, 1.0), found.right.coerceIn(0.0, 1.0), found.bottom.coerceIn(0.0, 1.0)),
                 eyeX = eyesX.sorted()[eyesX.size / 2],
@@ -64,6 +67,20 @@ object FaceFinder {
         } finally {
             retriever.release()
             detector.close()
+        }
+    }
+
+    /** True if there's a face in a picture file. */
+    fun hasFace(file: java.io.File): Boolean {
+        val bmp = android.graphics.BitmapFactory.decodeFile(file.path) ?: return false
+        val detector = FaceDetection.getClient(FaceDetectorOptions.Builder().setMinFaceSize(0.12f).build())
+        return try {
+            Tasks.await(detector.process(InputImage.fromBitmap(bmp, 0))).isNotEmpty()
+        } catch (_: Exception) {
+            false
+        } finally {
+            detector.close()
+            bmp.recycle()
         }
     }
 

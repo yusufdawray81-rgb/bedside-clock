@@ -30,7 +30,7 @@ object FontMatch {
     val candidates: List<String> get() = com.dawray.edity.presets.PresetLibrary.fonts.map { it.id }
 
     /** Fonts that can be drawn at any weight. */
-    val variable = setOf("montserrat")
+    val variable = setOf("montserrat", "inter")
     val weights = listOf(500, 600, 700, 800, 900)
 
     /** Every font and weight tried, as (font, weight). Fixed fonts have one weight. */
@@ -40,15 +40,15 @@ object FontMatch {
     /** The weight a fixed font is drawn at, for describing it. */
     fun fixedWeight(font: String) = when (font) {
         "bebas", "clean", "serif", "mono", "hand", "oswald" -> 700
-        "poppins", "inter", "playfair" -> 800
-        "bangers", "luckiest", "lilita", "titan", "bungee", "righteous", "marker", "pacifico", "caveat" -> 400
+        "poppins", "playfair" -> 800
+        "bangers", "luckiest", "lilita", "titan", "bungee", "righteous", "marker", "pacifico", "caveat", "tinos" -> 400
         else -> 900
     }
 
     val names = mapOf(
         "classic" to "Nunito", "montserrat" to "Montserrat", "poppins" to "Poppins", "bebas" to "Bebas Neue",
         "anton" to "Anton", "archivo" to "Archivo Black", "clean" to "a clean sans", "serif" to "a serif font",
-        "mono" to "a typewriter font", "hand" to "handwriting", "inter" to "Inter",
+        "mono" to "a typewriter font", "hand" to "handwriting", "inter" to "Inter", "tinos" to "a Times-like serif",
     ) + com.dawray.edity.presets.PresetLibrary.fonts.filter { it.id !in setOf("classic", "clean", "serif", "mono", "hand") }.associate { it.id to it.name }
 
     fun weightName(weight: Int) = when {

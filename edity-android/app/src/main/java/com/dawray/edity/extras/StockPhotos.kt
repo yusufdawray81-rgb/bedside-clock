@@ -22,7 +22,10 @@ import java.net.URLEncoder
  * CC BY (credit the author). Share-alike and non-commercial licences are skipped.
  * Only the search words are sent; nothing about you or your video.
  */
-class StockPhotos {
+class StockPhotos(
+    /** Where search answers are kept for a month, so the same topic doesn't use up the day's searches. */
+    private val cache: File? = null,
+) {
     data class Photo(
         val id: String,
         /** The full picture. */
@@ -138,6 +141,12 @@ class StockPhotos {
     }
 
     private fun get(url: String): String {
+        val kept = cache?.let { File(it, "search-${Integer.toHexString(url.hashCode())}.json") }
+        if (kept != null && kept.isFile && System.currentTimeMillis() - kept.lastModified() < 30L * 24 * 3600 * 1000) return kept.readText()
+        return online(url).also { body -> runCatching { cache?.mkdirs(); kept?.writeText(body) } }
+    }
+
+    private fun online(url: String): String {
         val conn = open(url)
         try {
             if (conn.responseCode !in 200..299) throw IOException("Photo search error ${conn.responseCode}")

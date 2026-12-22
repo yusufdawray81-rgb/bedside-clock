@@ -49,7 +49,11 @@ class Extras(
         // Photos.
         val fullFrame = com.dawray.edity.look.Box(0.0, 0.0, 1.0, 1.0) to (plan.captions?.y ?: 0.66)
         val spot = if (cutaways) fullFrame else pictureStyle?.let { spotFor(it, plan) }
-        val photos = runCatching { photos(plan, style, outFaces, dir, outW, outH, picker, pictureStyle, spot, if (cutaways) 1.5 else 1.0) }.getOrDefault(emptyList())
+        val photos = if (!cutaways && (pictureStyle?.cluster ?: 1) > 1) emptyList() else runCatching { photos(plan, style, outFaces, dir, outW, outH, picker, pictureStyle, spot, if (cutaways) 1.5 else 1.0) }.getOrDefault(emptyList())
+
+        // Groups of photos, a sentence at a time, when that's the style.
+        val grouped = !cutaways && pictureStyle != null && pictureStyle.cluster > 1 && pictureStyle.perMinute >= 0.5
+        val clusters = if (!grouped) emptyList() else runCatching { clusters(plan, outFaces, dir, outW, outH, picker, pictureStyle!!, seed) }.getOrDefault(emptyList())
 
         var result = ExtrasBuilder.apply(
             plan, style, track, photos, outFaces,
@@ -57,6 +61,7 @@ class Extras(
             showFor = pictureStyle?.seconds ?: Photos.SHOW_FOR,
             full = cutaways || (pictureStyle?.full ?: false),
             sfxStyle = sfxStyle,
+            clusters = clusters,
         )
 
         // Mix music and sound effects into one bed track.
@@ -80,6 +85,55 @@ class Extras(
             result = result.copy(bed = BED_FILE)
         }
         return result
+    }
+
+    /** Finds the photos for each sentence's group. Sentences without good photos simply go without. */
+    private fun clusters(
+        plan: EditPlan,
+        faces: List<com.dawray.edity.look.Box>,
+        dir: File,
+        outW: Int,
+        outH: Int,
+        picker: ((List<com.dawray.edity.look.TimedWord>, Int) -> List<PhotoPick>?)?,
+        pictureStyle: com.dawray.edity.style.PictureStyle,
+        seed: Long,
+    ): List<FetchedCluster> {
+        val timeline = Timeline(plan)
+        val words = timeline.words()
+        val box = Clusters.boxes(pictureStyle.cluster, plan.captions?.y ?: 0.745, ExtrasBuilder.biggestFace(plan, faces))?.first() ?: return emptyList()
+        report(0.88f, "Picking photos to match what you said…")
+        val most = Math.ceil(timeline.duration / 60.0 * pictureStyle.perMinute).toInt().coerceIn(1, 14)
+        val smart = picker?.let { runCatching { it(words, most) }.getOrNull() }.orEmpty()
+        val wanted = Clusters.plan(words, timeline.duration, plan.hook?.end ?: 0.0, pictureStyle.cluster, smart, most, timeline.segmentStarts)
+        // Sharper than they're shown, so a full-size export stays crisp.
+        val w = (box.width * outW * 1.5).toInt()
+        val h = (box.height * outH * 1.5).toInt()
+        val api = StockPhotos(File(context.cacheDir, "photo-search"))
+        val used = mutableSetOf<String>()
+        var n = 0
+        return wanted.mapIndexedNotNull { i, c ->
+            report(0.88f + 0.06f * i / wanted.size, "Finding photos of \u201C${c.queries.first()}\u201D…")
+            val got = mutableListOf<FetchedPhoto>()
+            for (query in c.queries) {
+                if (got.size >= c.at.size) break
+                val found = runCatching { api.searchMany(query, 10, "portrait") }.getOrDefault(emptyList())
+                // The best few, in a different order each edit, so every video doesn't get the same three.
+                val order = found.take(6).shuffled(kotlin.random.Random(seed + i)) + found.drop(6)
+                for (photo in order) {
+                    if (got.size >= c.at.size) break
+                    if (!used.add(photo.url)) continue
+                    val file = "photo${++n}.jpg"
+                    val url = runCatching { api.download(photo, w, h, File(dir, file)) }.getOrNull() ?: continue
+                    // Prayer and faith: rooms, rugs and books, never people's faces.
+                    if (c.sacred && com.dawray.edity.render.FaceFinder.hasFace(File(dir, file))) {
+                        File(dir, file).delete()
+                        continue
+                    }
+                    got += FetchedPhoto(PhotoPick(c.word, query), url, file, photo.credit, photo.pageUrl)
+                }
+            }
+            if (got.isEmpty()) null else FetchedCluster(c, got)
+        }
     }
 
     private fun photos(

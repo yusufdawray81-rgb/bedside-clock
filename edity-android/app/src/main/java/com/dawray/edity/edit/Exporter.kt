@@ -27,6 +27,7 @@ import com.dawray.edity.data.ExportFps
 import com.dawray.edity.plan.EditPlan
 import com.dawray.edity.render.CleanupAudioProcessor
 import com.dawray.edity.render.GradeEffect
+import com.dawray.edity.render.JoinFade
 import com.dawray.edity.render.LooksPainter
 import com.dawray.edity.render.TransitionEffect
 import com.dawray.edity.render.looksEffect
@@ -96,7 +97,7 @@ class Exporter(private val context: Context) {
             )
             val items = plan.segments.indices.map { i ->
                 EditedMediaItem.Builder(segmentItem(plan, i))
-                    .setEffects(Effects(audioEffects, videoEffects))
+                    .setEffects(Effects(listOf(JoinFade(plan.segments[i].out - plan.segments[i].`in`)) + audioEffects, videoEffects))
                     .build()
             }
             val speech = EditedMediaItemSequence(items)
