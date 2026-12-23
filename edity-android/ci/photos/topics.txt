@@ -1,0 +1,91 @@
+quran|quran book;open quran;quran pages|s
+beads|prayer beads;tasbih beads;misbaha|s
+mosque|mosque interior;mosque dome;mosque arches|s
+rug|prayer rug;mosque carpet;prayer mat|s
+islam|islamic architecture;mosque night;minaret sunset|s
+kaaba|kaaba mecca;mecca mosque;medina mosque|s
+ramadan|ramadan lantern;dates fruit bowl;crescent moon night|s
+dua|mosque silhouette;mosque window light;islamic calligraphy|s
+dumbbells|gym dumbbells;barbell weights;gym dark|
+running|running shoes road;runner silhouette;running track|
+walking|forest path;footpath walk;walking city street|
+bed|bed pillows;unmade bed morning;bedroom night|
+alarm|alarm clock;alarm clock bed;vintage alarm clock|
+sunrise|sunrise window;sunrise;morning light curtains|
+night|city night;desk lamp night;street night rain|
+phone|smartphone table;smartphone hand dark;phone screen dark|
+social|smartphone apps;smartphone social media;phone in hand|
+camera|camera tripod;video camera;filming camera|
+code|code screen;programming code monitor;laptop code|
+laptop|laptop desk;laptop night;macbook desk|
+technology|circuit board;server room;data center|
+robot|robot;robot hand;humanoid robot|
+workspace|desk workspace;home office desk;desk setup monitor|
+meeting|business meeting table;handshake;office meeting|
+shop|small shop;market stall;open sign shop|
+money|cash money;banknotes;coins stack|
+savings|piggy bank;coins jar;savings jar|
+stocks|stock market chart;trading screen;finance chart|
+book|open book;stack of books;reading book|
+library|library shelves;university library;bookshelf|
+study|studying desk notebook;student desk books;exam paper pencil|
+school|classroom;lecture hall;blackboard|
+writing|writing notebook;journal pen;handwriting paper|
+planner|planner notebook;checklist paper;to do list|
+clock|clock;wall clock;hourglass|
+calendar|calendar desk;calendar page;calendar|
+focus|desk lamp notebook;candle desk dark;headphones desk|
+food|healthy meal plate;food table;cooking kitchen|
+water|glass of water;water bottle;pouring water|
+coffee|cup of coffee;coffee morning;coffee beans|
+tea|cup of tea;teapot;tea glass|
+junk|burger fries;candy;donuts|
+fruit|fruit bowl;fresh vegetables;vegetables market|
+shower|shower water;cold water;ice cubes|
+family|family hands;family dinner table;parent child hand|
+mother|mother and child hands;grandmother hands;flowers mother|
+friends|friends silhouette;friends sunset;friends sitting|
+love|holding hands;wedding rings;couple silhouette|
+travel|airplane window;airport;suitcase travel|
+car|car road;highway night;steering wheel|
+home|living room;house;front door|
+mountain|mountain landscape;mountain summit hiker;mountain fog|
+forest|forest;forest fog;trees sunlight|
+ocean|ocean waves;beach sunset;sea|
+sun|sunlight;sunset sky;golden hour field|
+rain|rain window;storm clouds;umbrella rain|
+music|headphones;vinyl record;guitar|
+football|football stadium;soccer ball grass;football pitch|
+cricket|cricket bat ball;cricket;cricket stadium|
+gaming|game controller;gaming setup;arcade|
+clothes|clothes rack;sneakers;folded clothes|
+tidy|tidy room;minimal room;cleaning|
+medicine|stethoscope;hospital corridor;medicine pills|
+mind|head silhouette;chess board;brain model|
+stress|person alone silhouette;foggy road;crumpled paper|
+success|mountain summit;stairs up;trophy|
+fail|crumpled paper;broken glass;empty road|
+future|road horizon;night sky stars;telescope|
+news|newspaper;world map;globe|
+charity|helping hands;donation box;giving hands|
+photos|camera lens;photo prints;polaroid photos|
+art|paint brushes;sketchbook;artist studio|
+science|laboratory;microscope;test tubes|
+history|ancient ruins;old books;old manuscript|
+cat|cat;cat window;kitten|
+dog|dog;dog portrait;puppy|
+plant|plant pot;seedling;garden|
+fire|fire flames;campfire;match flame|
+door|open door light;door;key lock|
+tools|tools workshop;hammer nails;construction site|
+growth|seedling;plant growing;bamboo|
+team|teamwork hands;rowing team;team meeting|
+city|city skyline;city street;skyscrapers|
+train|train station;subway;train window|
+game_plan|chess;chess pieces;chess board|
+crowd|crowd concert;audience;crowd street|
+speaking|microphone;podcast microphone;stage microphone|
+eyes|eye close up;glasses;sunglasses|
+sleepy|tired desk;person sleeping desk;yawn|
+gift|gift box;present ribbon;gift wrapping|
+baby|baby hand;baby feet;baby shoes|
