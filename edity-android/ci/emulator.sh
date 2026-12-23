@@ -45,6 +45,7 @@ adb logcat -d > "$out/logcat.txt"
 # Text and small pictures in the log, so a run can be read without downloading anything.
 cat "$out"/files/report.txt
 grep -E -A12 "FATAL EXCEPTION|ANR in com.dawray" "$out/logcat.txt" | head -60
+grep -E "Exporter|reclaim|media.codec.*(died|crash)|mediacodec.*died|lowmemorykiller|Fatal signal" "$out/logcat.txt" | tail -30
 picture() { echo "PICTURE $1"; base64 -w 0 "$2"; echo; echo "END"; }
 ffmpeg -v error -y -i "$out/files/export.mp4" -vf "fps=2,scale=216:-1,tile=8x5" -frames:v 1 -q:v 5 "$out/export.jpg" && picture export "$out/export.jpg"
 ffmpeg -v error -y -pattern_type glob -i "$out/app-*.png" -vf "scale=324:-1,tile=6x1" -frames:v 1 -q:v 4 "$out/app.jpg" && picture app "$out/app.jpg"
