@@ -19,6 +19,13 @@ if(ANDROID_ABI STREQUAL "arm64-v8a")
   set(GGML_CPU_ARM_ARCH "armv8.2-a+fp16+dotprod" CACHE STRING "" FORCE)
 endif()
 
+if(ANDROID_ABI STREQUAL "x86_64")
+  # Only for the CI emulator, whose virtual CPU doesn't promise these.
+  foreach(feature AVX AVX2 FMA F16C BMI2)
+    set(GGML_${feature} OFF CACHE BOOL "" FORCE)
+  endforeach()
+endif()
+
 if(EDITY_WHISPER_SOURCE)
   # Local checkout, used for quick host builds.
   FetchContent_Declare(whisper SOURCE_DIR ${EDITY_WHISPER_SOURCE})

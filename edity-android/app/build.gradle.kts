@@ -19,8 +19,10 @@ android {
 
         ndk {
             // Phones from the last decade are 64-bit ARM; one ABI keeps the APK and CI build small.
-            abiFilters += "arm64-v8a"
+            // CI passes -Pabi=x86_64 to run a real edit on an emulator; that build is never published.
+            abiFilters += (project.findProperty("abi") as String?) ?: "arm64-v8a"
         }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild {
             cmake {
                 arguments += "-DANDROID_STL=c++_static"
@@ -100,4 +102,6 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
