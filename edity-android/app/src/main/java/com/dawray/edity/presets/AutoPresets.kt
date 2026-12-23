@@ -52,7 +52,7 @@ object AutoPresets {
                 val prev = plan.segments[i - 1]
                 if (prev.src != s.src || abs(s.`in` - prev.out) > 2.0) cuts += t
             }
-            t += s.out - s.`in`
+            t += s.length
         }
         return cuts
     }
@@ -67,7 +67,7 @@ object AutoPresets {
     /** Every join between kept parts. */
     fun allCuts(plan: EditPlan): List<Double> {
         var t = 0.0
-        return plan.segments.dropLast(1).map { s -> t += s.out - s.`in`; t }
+        return plan.segments.dropLast(1).map { s -> t += s.length; t }
     }
 
     /** Puts a transition at [t], replacing one that's already within half a second. */

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -190,7 +191,7 @@ fun SfxSheet(onDismiss: () -> Unit, onPreview: (String) -> Unit, onAdd: (String,
 fun AdjustSheet(initial: Grade, onChange: (Grade) -> Unit, onDone: (Grade) -> Unit) {
     var g by remember { mutableStateOf(initial) }
     fun set(next: Grade) { g = next; onChange(next) }
-    EditySheet(onDismissRequest = { onDone(g) }) {
+    EditySheet(onDismissRequest = { onDone(g) }, dim = false) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             SheetTitle("Adjust", "Changes the whole video.") { onDone(g) }
             LabeledSlider("Brightness", g.brightness.toFloat(), -1f..1f) { set(g.copy(brightness = it.toDouble())) }
@@ -204,26 +205,33 @@ fun AdjustSheet(initial: Grade, onChange: (Grade) -> Unit, onDone: (Grade) -> Un
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FilterSheet(initial: Grade, onChange: (Grade) -> Unit, onDone: (Grade) -> Unit) {
+fun FilterSheet(initial: Grade, frame: androidx.compose.ui.graphics.ImageBitmap?, onChange: (Grade) -> Unit, onDone: (Grade) -> Unit) {
     var g by remember { mutableStateOf(initial) }
     fun set(next: Grade) { g = next; onChange(next) }
-    EditySheet(onDismissRequest = { onDone(g) }) {
+    EditySheet(onDismissRequest = { onDone(g) }, dim = false) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             SheetTitle("Filters") { onDone(g) }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ColorGrade.filters.forEach { f ->
-                    val swatch = ColorGrade.apply(Grade(filter = f.id), 0.85, 0.6, 0.45)
+                    // Your own video in every filter, so you're choosing by eye and not by name.
+                    val tint = remember(f.id) { filterMatrix(Grade(filter = f.id)) }
                     Column(
                         Modifier.press { set(g.copy(filter = f.id)) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(
                             Modifier
-                                .size(68.dp)
+                                .size(68.dp, 92.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(Color(swatch[0].toFloat(), swatch[1].toFloat(), swatch[2].toFloat()))
+                                .background(EdityColors.SurfaceHigh)
                                 .border(2.5.dp, if (g.filter == f.id) EdityColors.Golden else Color.Transparent, RoundedCornerShape(16.dp)),
-                        )
+                        ) {
+                            if (frame != null) androidx.compose.foundation.Image(
+                                frame, null, Modifier.fillMaxSize(),
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(tint),
+                            )
+                        }
                         Spacer(Modifier.height(6.dp))
                         Text(f.name, style = MaterialTheme.typography.labelMedium, color = if (g.filter == f.id) EdityColors.Golden else EdityColors.Muted)
                     }
@@ -235,6 +243,21 @@ fun FilterSheet(initial: Grade, onChange: (Grade) -> Unit, onDone: (Grade) -> Un
             }
         }
     }
+}
+
+/** The export's own colour maths, for a picture on screen (which counts 0 to 255). */
+private fun filterMatrix(g: Grade): androidx.compose.ui.graphics.ColorMatrix {
+    val m = ColorGrade.rowMajor(g)
+    return androidx.compose.ui.graphics.ColorMatrix(
+        FloatArray(20) { i ->
+            val row = m[i / 5]
+            when (i % 5) {
+                3 -> if (i / 5 == 3) 1f else 0f
+                4 -> if (i / 5 == 3) 0f else (row[3] * 255).toFloat()
+                else -> row[i % 5].toFloat()
+            }
+        },
+    )
 }
 
 // ---------------- Captions ----------------
@@ -253,7 +276,7 @@ fun CaptionsSheet(
     val groups = remember(plan.words, plan.segments, plan.captions) { Captions.forStyle(Timeline(plan).words(), CaptionStyles.of(plan.captions)) }
     var editing by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var y by remember { mutableStateOf(plan.captions?.y ?: 0.66) }
-    EditySheet(onDismissRequest = onDismiss) {
+    EditySheet(onDismissRequest = onDismiss, dim = false) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             SheetTitle("Captions", onDone = onDismiss)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -270,7 +293,7 @@ fun CaptionsSheet(
             Spacer(Modifier.height(8.dp))
             Text("Tap a word to fix it", style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(8.dp))
-            Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.weight(1f, fill = false).heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     groups.flatMap { it.words }.forEach { w ->
                         Box(

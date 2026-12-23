@@ -32,6 +32,10 @@ object EdiCommands {
         Kind("script", "Here's your script", listOf(listOf("script"), listOf("transcript"), listOf("cut", "word"), listOf("delete", "word"), listOf("remove", "word"))),
         Kind("remove_ums", "Cutting the ums", listOf(listOf("ums"), listOf("umm"), listOf("filler"), listOf("remove", "um"), listOf("cut", "um"), listOf("uhs"))),
         Kind("no_zooms", "No zooms", listOf(listOf("no", "zoom"), listOf("remove", "zoom"))),
+        Kind("photos", "Finding photos", listOf(listOf("photo"), listOf("photos"), listOf("picture"), listOf("image"), listOf("stock"), listOf("b", "roll"), listOf("broll"))),
+        Kind("no_photos", "Photos off", listOf(listOf("no", "photo"), listOf("remove", "photo"), listOf("delete", "photo"), listOf("no", "picture"), listOf("remove", "picture"), listOf("remove", "image"))),
+        Kind("faster", "Faster", listOf(listOf("faster"), listOf("speed", "up"), listOf("too", "slow"), listOf("quicker"))),
+        Kind("slower", "Slower", listOf(listOf("slower"), listOf("slow", "down"), listOf("too", "fast"))),
         // The free preset library: transitions, film looks and caption styles.
         Kind("transitions", "Transitions added", listOf(listOf("transition"), listOf("transitions"))),
         Kind("no_transitions", "Transitions off", listOf(listOf("no", "transition"), listOf("remove", "transition"), listOf("transitions", "off"))),
@@ -115,6 +119,10 @@ object EdiCommands {
 
 /** Commands that only change the plan (no audio work), applied instantly. */
 object EdiActions {
+    private fun speed(plan: com.dawray.edity.plan.EditPlan, by: Double) = plan.segments.indices.fold(plan) { p, i ->
+        com.dawray.edity.edit.TimelineOps.speed(p, i, Math.round(p.segments[i].speed * by * 20) / 20.0)
+    }
+
     /** The new plan, or null if this command needs a slower job (or can't apply). */
     fun apply(plan: com.dawray.edity.plan.EditPlan, cmd: EdiCommand, profile: com.dawray.edity.style.StyleProfile?): com.dawray.edity.plan.EditPlan? {
         val caps = plan.captions
@@ -141,6 +149,12 @@ object EdiActions {
             "louder" -> plan.copy(videoVolume = (plan.videoVolume + 0.25).coerceAtMost(2.0))
             "quieter" -> plan.copy(videoVolume = (plan.videoVolume - 0.25).coerceAtLeast(0.0))
             "fewer_zooms" -> if (plan.zooms.isEmpty()) null else plan.copy(zooms = plan.zooms.filterIndexed { i, _ -> i % 2 == 0 })
+            "no_photos" -> if (plan.overlays.isEmpty()) null else with(com.dawray.edity.edit.PhotoOps) {
+                groups(plan).map { plan.overlays[it.first] }.fold(plan) { p, o -> removeGroup(p, p.overlays.indexOf(o)) }
+            }
+            // A nudge, on top of whatever speed each clip already has.
+            "faster" -> speed(plan, 1.1)
+            "slower" -> speed(plan, 1 / 1.1)
             "no_zooms" -> if (plan.zooms.isEmpty()) null else plan.copy(zooms = emptyList())
             "transitions" -> {
                 val auto = com.dawray.edity.presets.AutoPresets

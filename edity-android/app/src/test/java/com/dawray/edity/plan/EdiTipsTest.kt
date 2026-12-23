@@ -12,6 +12,11 @@ class EdiTipsTest {
         assertTrue(tips.any { it.contains("under a minute") })
     }
 
+    @Test fun offersWebPhotosWhenThereAreNone() {
+        val plan = EditPlan(sources = listOf(Source("a", "u", 9.0)), segments = listOf(Segment("a", 0.0, 9.0)), words = listOf(Word("a", 0.0, 0.4, "Hello")))
+        assertTrue(EdiTips.tips(plan).any { it.contains("Tap Photos") })
+    }
+
     @Test fun praisesAFinishedEdit() {
         val plan = EditPlan(
             sources = listOf(Source("a", "u", 10.0)),

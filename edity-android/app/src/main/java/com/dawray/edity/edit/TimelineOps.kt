@@ -16,9 +16,11 @@ data class Position(val index: Int, val offset: Double)
 object TimelineOps {
     /** Shortest a clip can be trimmed to. */
     const val MIN_LENGTH = 0.2
+    const val MIN_SPEED = 0.25
+    const val MAX_SPEED = 4.0
 
     fun starts(plan: EditPlan): List<Double> =
-        plan.segments.runningFold(0.0) { acc, s -> acc + (s.out - s.`in`) }.dropLast(1)
+        plan.segments.runningFold(0.0) { acc, s -> acc + s.length }.dropLast(1)
 
     /** The clip playing at output time [t] (the last clip if [t] is past the end). */
     fun positionAt(plan: EditPlan, t: Double): Position {
@@ -26,7 +28,7 @@ object TimelineOps {
         val starts = starts(plan)
         for (i in plan.segments.indices.reversed()) {
             if (t >= starts[i] - 1e-9) {
-                val len = plan.segments[i].out - plan.segments[i].`in`
+                val len = plan.segments[i].length
                 return Position(i, (t - starts[i]).coerceIn(0.0, len))
             }
         }
@@ -58,9 +60,9 @@ object TimelineOps {
     fun split(plan: EditPlan, t: Double): EditPlan {
         val (i, offset) = positionAt(plan, t)
         val seg = plan.segments.getOrNull(i) ?: return plan
-        val len = seg.out - seg.`in`
+        val len = seg.length
         if (offset < MIN_LENGTH || len - offset < MIN_LENGTH) return plan
-        val cut = seg.`in` + offset
+        val cut = seg.`in` + offset * seg.speed
         val parts = listOf(seg.copy(out = cut), seg.copy(`in` = cut))
         return plan.copy(segments = plan.segments.take(i) + parts + plan.segments.drop(i + 1))
     }
@@ -69,15 +71,15 @@ object TimelineOps {
     fun delete(plan: EditPlan, i: Int): EditPlan {
         if (plan.segments.size <= 1 || i !in plan.segments.indices) return plan
         val start = starts(plan)[i]
-        val len = plan.segments[i].out - plan.segments[i].`in`
+        val len = plan.segments[i].length
         return ripple(plan.copy(segments = plan.segments.filterIndexed { k, _ -> k != i }), start + len, -len)
     }
 
     /** Puts a copy of clip [i] right after it. */
     fun duplicate(plan: EditPlan, i: Int): EditPlan {
         val seg = plan.segments.getOrNull(i) ?: return plan
-        val end = starts(plan)[i] + (seg.out - seg.`in`)
-        return ripple(plan.copy(segments = plan.segments.take(i + 1) + seg + plan.segments.drop(i + 1)), end, seg.out - seg.`in`)
+        val end = starts(plan)[i] + seg.length
+        return ripple(plan.copy(segments = plan.segments.take(i + 1) + seg + plan.segments.drop(i + 1)), end, seg.length)
     }
 
     /**
@@ -114,6 +116,41 @@ object TimelineOps {
         )
     }
 
+    /** Where output moment [p] falls in its own file, in seconds: what the player seeks to. */
+    fun sourceTime(plan: EditPlan, p: Position): Double =
+        plan.segments.getOrNull(p.index)?.let { p.offset * it.speed } ?: 0.0
+
+    /**
+     * Plays clip [i] [speed] times as fast. Text, photos, zooms and the title that sit on the
+     * clip stay on the same moment of it, and what comes after moves along.
+     */
+    fun speed(plan: EditPlan, i: Int, speed: Double): EditPlan {
+        val seg = plan.segments.getOrNull(i) ?: return plan
+        val v = speed.coerceIn(MIN_SPEED, MAX_SPEED).coerceAtMost((seg.out - seg.`in`) / MIN_LENGTH)
+        if (v <= 0 || kotlin.math.abs(v - seg.speed) < 1e-6) return plan
+        val next = seg.copy(speed = v)
+        val from = starts(plan)[i]
+        val to = from + seg.length
+        fun at(t: Double) = when {
+            t <= from -> t
+            t < to -> from + (t - from) * next.length / seg.length
+            else -> t + next.length - seg.length
+        }
+        return plan.copy(
+            segments = plan.segments.mapIndexed { k, s -> if (k == i) next else s },
+            layers = plan.layers.map { l -> at(l.start).let { s -> l.copy(start = s, end = maxOf(s + MIN_LENGTH, at(l.end))) } },
+            overlays = plan.overlays.map { o -> at(o.t).let { s -> o.copy(t = s, d = if (o.look == "cluster") (at(o.t + o.d) - s).coerceAtLeast(MIN_LENGTH) else o.d) } },
+            sfx = plan.sfx.map { it.copy(t = at(it.t)) },
+            zooms = plan.zooms.map { z -> at(z.t).let { s -> z.copy(t = s, d = if (z.ease == com.dawray.edity.look.Zooms.EASE) z.d else at(z.t + z.d) - s) } },
+            transitions = plan.transitions.map { it.copy(t = at(it.t)) },
+            hook = plan.hook?.let { h -> h.copy(start = at(h.start), end = maxOf(at(h.start) + MIN_LENGTH, at(h.end))) },
+        )
+    }
+
+    /** Every clip at one speed. */
+    fun speedAll(plan: EditPlan, speed: Double): EditPlan =
+        plan.segments.indices.fold(plan) { p, i -> speed(p, i, speed) }
+
     /** Moves clip [from] to slot [to]. */
     fun move(plan: EditPlan, from: Int, to: Int): EditPlan {
         if (from !in plan.segments.indices) return plan
@@ -131,14 +168,45 @@ object TimelineOps {
         val srcLen = plan.sources.firstOrNull { it.id == seg.src }?.duration ?: seg.out
         var a = newIn.coerceIn(0.0, srcLen)
         var b = newOut.coerceIn(0.0, srcLen)
-        if (b - a < MIN_LENGTH) {
+        val least = MIN_LENGTH * seg.speed
+        if (b - a < least) {
             // Keep the edge that didn't move.
-            if (a != seg.`in`) a = (b - MIN_LENGTH).coerceAtLeast(0.0) else b = (a + MIN_LENGTH).coerceAtMost(srcLen)
+            if (a != seg.`in`) a = (b - least).coerceAtLeast(0.0) else b = (a + least).coerceAtMost(srcLen)
         }
         val list = plan.segments.toMutableList()
         list[i] = seg.copy(`in` = a, out = b)
-        val oldEnd = starts(plan)[i] + (seg.out - seg.`in`)
-        return ripple(plan.copy(segments = list), oldEnd, (b - a) - (seg.out - seg.`in`))
+        val oldEnd = starts(plan)[i] + seg.length
+        return ripple(plan.copy(segments = list), oldEnd, list[i].length - seg.length)
+    }
+
+    /**
+     * How close clip [i] is framed: 1.0 is the whole picture. Replaces the zooms inside
+     * that clip, and leaves the ones in other clips as they are.
+     */
+    fun frame(plan: EditPlan, i: Int, scale: Double): EditPlan {
+        val seg = plan.segments.getOrNull(i) ?: return plan
+        val from = starts(plan)[i]
+        val to = from + seg.length
+        // Hold on to the same point (the eyes) the other zooms do.
+        val like = plan.zooms.minByOrNull { kotlin.math.abs(it.t - from) }
+        val kept = plan.zooms.flatMap { z ->
+            val end = z.t + z.d
+            if (end <= from + 1e-6 || z.t >= to - 1e-6) listOf(z)
+            else listOfNotNull(
+                z.copy(d = from - z.t).takeIf { it.d > 0.05 },
+                z.copy(t = to, d = end - to).takeIf { it.d > 0.05 },
+            )
+        }
+        val mine = if (scale < 1.01) emptyList() else listOf(
+            com.dawray.edity.plan.Zoom(t = from, d = to - from, scale = scale, cx = like?.cx ?: 0.5, cy = like?.cy ?: 0.35, ease = com.dawray.edity.look.Zooms.CUT),
+        )
+        return plan.copy(zooms = (kept + mine).sortedBy { it.t })
+    }
+
+    /** How close clip [i] is framed now, at its middle. */
+    fun framing(plan: EditPlan, i: Int): Double {
+        val seg = plan.segments.getOrNull(i) ?: return 1.0
+        return com.dawray.edity.look.Zooms.at(plan.zooms, starts(plan)[i] + seg.length / 2).first
     }
 
     // ---- Audio track ----
@@ -259,5 +327,29 @@ class History<T>(initial: T, private val limit: Int = 60) {
         past.addLast(current)
         current = future.removeLast()
         return current
+    }
+}
+
+/** Changes to the title an AI edit wrote at the start. */
+object TitleOps {
+    fun time(plan: EditPlan, start: Double, end: Double): EditPlan {
+        val h = plan.hook ?: return plan
+        var a = start.coerceAtLeast(0.0)
+        var b = end.coerceAtMost(maxOf(plan.duration, h.end))
+        if (b - a < 0.4) if (a != h.start) a = (b - 0.4).coerceAtLeast(0.0) else b = a + 0.4
+        return plan.copy(hook = h.copy(start = a, end = b))
+    }
+
+    fun move(plan: EditPlan, start: Double): EditPlan {
+        val h = plan.hook ?: return plan
+        val len = h.end - h.start
+        val a = start.coerceIn(0.0, (plan.duration - len).coerceAtLeast(0.0))
+        return plan.copy(hook = h.copy(start = a, end = a + len))
+    }
+
+    /** Moves the title up or down and makes it bigger or smaller. */
+    fun place(plan: EditPlan, dy: Double, zoom: Double): EditPlan {
+        val h = plan.hook ?: return plan
+        return plan.copy(hook = h.copy(top = (h.top + dy).coerceIn(0.03, 0.85), look = h.look?.let { it.copy(size = (it.size * zoom).coerceIn(0.035, 0.11)) }))
     }
 }

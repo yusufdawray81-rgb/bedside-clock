@@ -70,6 +70,40 @@ object FaceFinder {
         }
     }
 
+    /**
+     * Where the eyes are at each of [times] (seconds into the clip), as fractions of its frame.
+     * Moments without a clear face are left out. [onFrame] gets 0..1 as it goes.
+     */
+    fun eyes(context: Context, uri: Uri, times: List<Double>, onFrame: (Float) -> Unit = {}): List<Pair<Double, Pair<Double, Double>>> {
+        if (times.isEmpty()) return emptyList()
+        val detector = FaceDetection.getClient(
+            FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST).setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL).build(),
+        )
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, uri)
+            return times.mapIndexedNotNull { i, t ->
+                onFrame(i.toFloat() / times.size)
+                val us = (t * 1_000_000).toLong()
+                val frame = runCatching {
+                    if (android.os.Build.VERSION.SDK_INT >= 27) retriever.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST, 480, 480)
+                    else retriever.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST)?.let { scaleDown(it, 480) }
+                }.getOrNull() ?: return@mapIndexedNotNull null
+                val face = runCatching { Tasks.await(detector.process(InputImage.fromBitmap(frame, 0))) }.getOrNull()
+                    ?.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() } ?: return@mapIndexedNotNull null
+                val left = face.getLandmark(FaceLandmark.LEFT_EYE)?.position
+                val right = face.getLandmark(FaceLandmark.RIGHT_EYE)?.position
+                if (left == null || right == null) null
+                else t to ((left.x + right.x) / 2.0 / frame.width to (left.y + right.y) / 2.0 / frame.height)
+            }
+        } catch (e: Exception) {
+            return emptyList()
+        } finally {
+            retriever.release()
+            detector.close()
+        }
+    }
+
     /** True if there's a face in a picture file. */
     fun hasFace(file: java.io.File): Boolean {
         val bmp = android.graphics.BitmapFactory.decodeFile(file.path) ?: return false

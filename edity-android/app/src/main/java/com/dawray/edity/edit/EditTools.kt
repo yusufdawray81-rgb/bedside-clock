@@ -54,12 +54,50 @@ class EditTools(private val context: Context) {
                 todo.forEachIndexed { i, src ->
                     onProgress(0.3f + 0.7f * i / todo.size, "Listening to clip ${i + 1} of ${todo.size}…")
                     val audio = AudioDecoder.decode(context, Uri.parse(src.uri))
-                    words += whisper.words(src.id, audio)
+                    words += whisper.words(src.id, audio) { p -> onProgress(0.3f + 0.7f * (i + p) / todo.size, "Listening to every word…") }
                 }
             }
         }
         onProgress(1f, "Done")
         return plan.copy(words = words, captions = if (turnOn) plan.captions ?: defaults ?: Captions() else plan.captions)
+    }
+
+    /**
+     * Listens to what's said and puts groups of matching web photos on every
+     * sentence that hasn't got any. Works on any project, not just AI edits.
+     */
+    fun findPhotos(plan: EditPlan, dir: File, onProgress: (Float, String) -> Unit): EditPlan {
+        val heard = captions(plan, { p, line -> onProgress(p * 0.5f, line) }, turnOn = false)
+        val timeline = com.dawray.edity.look.Timeline(heard)
+        val words = timeline.words()
+        if (words.isEmpty()) throw IllegalStateException("I can't hear anyone talking. Tap Photos to search for some instead.")
+        onProgress(0.55f, "Looking for a spot that's clear of your face…")
+        val (outW, outH) = if (plan.aspect == "16:9") 1920 to 1080 else 1080 to 1920
+        val faces = plan.sources.filter { s -> plan.segments.any { it.src == s.id } }.take(4).mapNotNull { s ->
+            com.dawray.edity.render.FaceFinder.find(context, Uri.parse(s.uri), s.duration)
+                ?.let { com.dawray.edity.look.Layout.toOutput(it.box, it.frameW, it.frameH, outW, outH, plan.reframe?.cx ?: 0.5) }
+        }
+        val face = com.dawray.edity.extras.ExtrasBuilder.biggestFace(plan, faces)
+        val captionY = plan.captions?.y ?: 0.745
+        val like = plan.overlays.firstOrNull { it.look == "cluster" && it.box.size == 4 }?.box
+        val boxes = com.dawray.edity.extras.Clusters.boxes(3, captionY, face) ?: com.dawray.edity.extras.Clusters.boxes(3, captionY, null)
+        val height = like?.get(3) ?: boxes?.first()?.height ?: 0.16
+        val width = like?.get(2) ?: boxes?.first()?.width ?: 0.21
+        val most = Math.ceil(timeline.duration / 60.0 * 14).toInt().coerceIn(1, 20)
+        val wanted = com.dawray.edity.extras.Clusters.plan(words, timeline.duration, plan.hook?.end ?: 0.0, 3, emptyList(), most, timeline.segmentStarts)
+            .filter { c -> plan.overlays.none { it.t < c.end && it.t + it.d > c.at.first() } }
+        if (wanted.isEmpty()) {
+            throw IllegalStateException(if (plan.overlays.isEmpty()) "Nothing you said has an obvious picture. Tap Photos to search for one." else "Every sentence that suits a photo already has one.")
+        }
+        val found = com.dawray.edity.extras.PhotoFinder(context).fetch(
+            wanted, dir, (width * outW * 1.5).toInt(), (height * outH * 1.5).toInt(), System.currentTimeMillis(), plan.overlays.map { it.creditUrl }.toSet(),
+        ) { p, line -> onProgress(0.6f + 0.38f * p, line) }
+        if (found.isEmpty()) throw IllegalStateException("I couldn't find good photos for this one. Tap Photos to search for some.")
+        var next = heard
+        for (g in found) {
+            next = PhotoOps.addTimed(next, g.photos.map { NewPhoto(it.file, it.url, it.credit, it.creditUrl, it.pick.query) }, g.plan.at, g.plan.end, face)
+        }
+        return next
     }
 
     /** Cuts out quiet gaps longer than 0.6 s from every clip. */

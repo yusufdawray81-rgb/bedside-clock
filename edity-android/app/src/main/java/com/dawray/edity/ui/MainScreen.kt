@@ -36,6 +36,7 @@ import com.dawray.edity.data.SettingsStore
 import com.dawray.edity.ui.components.backdrop
 import com.dawray.edity.ui.components.glass
 import com.dawray.edity.ui.components.rememberBackdrop
+import com.dawray.edity.ui.components.press
 import com.dawray.edity.ui.components.rememberTick
 import com.dawray.edity.ui.screens.AiEditingScreen
 import com.dawray.edity.ui.screens.NormalEditingScreen
@@ -58,6 +59,9 @@ fun MainScreen(
     onFindClips: (String, com.dawray.edity.style.EditAnswers) -> Unit,
     onSettings: () -> Unit,
     startTab: Tab = Tab.Projects,
+    /** An AI edit that's still going, shown above the tabs. */
+    editing: com.dawray.edity.edit.EditState = com.dawray.edity.edit.EditState.Idle,
+    onEditing: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(startTab) }
     val backdrop = rememberBackdrop()
@@ -80,6 +84,23 @@ fun MainScreen(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(barSpace + 24.dp)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, EdityColors.Navy.copy(alpha = 0.9f)))),
         )
+        val line = when (editing) {
+            is com.dawray.edity.edit.EditState.Running -> "Editing your video, ${(editing.progress * 100).toInt()}%"
+            is com.dawray.edity.edit.EditState.Done -> "Your edit is ready"
+            is com.dawray.edity.edit.EditState.Failed -> "That edit didn't work"
+            else -> null
+        }
+        if (line != null) {
+            Row(
+                Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = 20.dp, bottom = 90.dp).press(onClick = onEditing)
+                    .height(46.dp).glass(backdrop, CircleShape).padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = EdityColors.Golden, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(line, style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"))
+            }
+        }
         TabBar(tab, onPick = { tab = it }, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp).glass(backdrop, CircleShape))
     }
 }

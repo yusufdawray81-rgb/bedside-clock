@@ -11,7 +11,16 @@ object WhisperLib {
     external fun freeContext(ptr: Long)
 
     /** 16 kHz mono samples in, UTF-8 "startMs\tendMs\ttext" lines out (null on failure). */
-    external fun transcribe(ptr: Long, audio: FloatArray, threads: Int, beam: Int, prompt: String): ByteArray?
+    external fun transcribe(ptr: Long, audio: FloatArray, threads: Int, beam: Int, prompt: String, language: String): ByteArray?
+
+    /** How far the clip being heard is, 0 to 100. */
+    external fun progress(): Int
+
+    /** True gives up on the clip being heard as soon as it can; false gets ready for the next one. */
+    external fun stop(now: Boolean)
+
+    /** The language of the last clip ("en"), or "auto". */
+    external fun language(ptr: Long): String
 }
 
 /** Loads the model once and transcribes clips with it. Call [close] when done. */
@@ -29,12 +38,28 @@ class Transcriber(
         check(ctx != 0L) { "My speech model file was broken, so I deleted it. Tap Edit again to download a fresh copy." }
     }
 
-    fun words(src: String, audio: FloatArray): List<com.dawray.edity.plan.Word> {
+    /** The language, once it's been worked out: finding it costs as much time as hearing half a minute. */
+    private var language = "auto"
+
+    /** [onProgress] gets 0..1 while it listens. */
+    fun words(src: String, audio: FloatArray, onProgress: ((Float) -> Unit)? = null): List<com.dawray.edity.plan.Word> {
         // Under a second and the model makes things up.
         if (audio.size < 16_000 / 2) return emptyList()
         // The phone's big cores; more threads than that usually makes whisper slower.
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
-        val raw = WhisperLib.transcribe(ctx, audio, threads, beam, prompt) ?: error("Speech-to-text failed on this clip.")
+        val watcher = onProgress?.let { tell ->
+            Thread {
+                try {
+                    while (true) { Thread.sleep(400); tell(WhisperLib.progress() / 100f) }
+                } catch (_: InterruptedException) {}
+            }.apply { isDaemon = true; start() }
+        }
+        val raw = try {
+            WhisperLib.transcribe(ctx, audio, threads, beam, prompt, language)
+        } finally {
+            watcher?.interrupt()
+        } ?: error("Speech-to-text failed on this clip.")
+        if (language == "auto" && audio.size > 16_000 * 4) language = WhisperLib.language(ctx)
         return WordParser.parse(src, raw.toString(Charsets.UTF_8))
     }
 

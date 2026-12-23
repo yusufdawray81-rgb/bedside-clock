@@ -107,8 +107,8 @@ object Decisions {
         after?.let { b = minOf(b, segs[it].`in`) }
         if (b - a < 0.01) {
             // Nothing left between them: join the two clips.
-            if (before != null && after == before + 1) {
-                val joined = Segment(src, segs[before].`in`, segs[after].out)
+            if (before != null && after == before + 1 && segs[before].speed == segs[after].speed) {
+                val joined = segs[before].copy(out = segs[after].out)
                 val starts = TimelineOps.starts(plan)
                 val list = segs.take(before) + joined + segs.drop(after + 1)
                 return plan.copy(words = words, segments = list).let { TimelineOps.ripple(it, starts[after], 0.0) }
@@ -122,14 +122,15 @@ object Decisions {
         }
         val starts = TimelineOps.starts(plan)
         val outAt = if (insertAt < segs.size) starts[insertAt] else plan.duration
-        var list = segs.take(insertAt) + Segment(src, a, b) + segs.drop(insertAt)
+        val back = Segment(src, a, b, (before ?: after)?.let { segs[it].speed } ?: 1.0)
+        var list = segs.take(insertAt) + back + segs.drop(insertAt)
         // Join neighbours that now touch, so the clip list stays tidy.
         list = list.fold(mutableListOf()) { acc, s ->
             val p = acc.lastOrNull()
-            if (p != null && p.src == s.src && kotlin.math.abs(p.out - s.`in`) < 0.001) acc[acc.size - 1] = p.copy(out = s.out) else acc += s
+            if (p != null && p.src == s.src && p.speed == s.speed && kotlin.math.abs(p.out - s.`in`) < 0.001) acc[acc.size - 1] = p.copy(out = s.out) else acc += s
             acc
         }
-        return TimelineOps.ripple(plan.copy(words = words, segments = list), outAt, b - a)
+        return TimelineOps.ripple(plan.copy(words = words, segments = list), outAt, back.length)
     }
 
     private fun clock(t: Double): String {

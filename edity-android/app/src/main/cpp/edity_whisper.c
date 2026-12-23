@@ -1,10 +1,34 @@
 // Edity's bridge to whisper.cpp: load a model, transcribe 16 kHz mono audio,
 // and return UTF-8 bytes with one line per word: "startMs<TAB>endMs<TAB>text".
 #include <jni.h>
+#include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "whisper.h"
+
+// How far the clip being heard is (0 to 100), and whether to give up on it. One clip is heard at a time.
+static volatile int heard_so_far = 0;
+static volatile int stop_now = 0;
+
+static void on_progress(struct whisper_context *ctx, struct whisper_state *state, int progress, void *data) {
+    heard_so_far = progress;
+}
+
+static bool on_abort(void *data) { return stop_now != 0; }
+
+JNIEXPORT jint JNICALL
+Java_com_dawray_edity_transcribe_WhisperLib_progress(JNIEnv *env, jobject thiz) { return heard_so_far; }
+
+JNIEXPORT void JNICALL
+Java_com_dawray_edity_transcribe_WhisperLib_stop(JNIEnv *env, jobject thiz, jboolean now) { stop_now = now ? 1 : 0; }
+
+JNIEXPORT jstring JNICALL
+Java_com_dawray_edity_transcribe_WhisperLib_language(JNIEnv *env, jobject thiz, jlong ptr) {
+    const char *lang = ptr == 0 ? NULL : whisper_lang_str(whisper_full_lang_id((struct whisper_context *)(intptr_t)ptr));
+    return (*env)->NewStringUTF(env, lang == NULL ? "auto" : lang);
+}
 
 JNIEXPORT jlong JNICALL
 Java_com_dawray_edity_transcribe_WhisperLib_initContext(JNIEnv *env, jobject thiz, jstring modelPath) {
@@ -23,7 +47,7 @@ Java_com_dawray_edity_transcribe_WhisperLib_freeContext(JNIEnv *env, jobject thi
 
 JNIEXPORT jbyteArray JNICALL
 Java_com_dawray_edity_transcribe_WhisperLib_transcribe(
-        JNIEnv *env, jobject thiz, jlong ptr, jfloatArray audio, jint threads, jint beam, jstring prompt) {
+        JNIEnv *env, jobject thiz, jlong ptr, jfloatArray audio, jint threads, jint beam, jstring prompt, jstring language) {
     struct whisper_context *ctx = (struct whisper_context *)(intptr_t)ptr;
     if (ctx == NULL) return NULL;
 
@@ -31,7 +55,11 @@ Java_com_dawray_edity_transcribe_WhisperLib_transcribe(
     struct whisper_full_params p = whisper_full_default_params(beam > 1 ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
     if (beam > 1) p.beam_search.beam_size = beam;
     p.n_threads = threads;
-    p.language = "auto";
+    const char *lang = (*env)->GetStringUTFChars(env, language, NULL);
+    p.language = lang;
+    p.progress_callback = on_progress;
+    p.abort_callback = on_abort;
+    heard_so_far = 0;
     p.translate = false;
     p.print_progress = false;
     p.print_realtime = false;
@@ -55,6 +83,7 @@ Java_com_dawray_edity_transcribe_WhisperLib_transcribe(
     jfloat *samples = (*env)->GetFloatArrayElements(env, audio, NULL);
     int rc = whisper_full(ctx, p, samples, n);
     (*env)->ReleaseStringUTFChars(env, prompt, hint);
+    (*env)->ReleaseStringUTFChars(env, language, lang);
     (*env)->ReleaseFloatArrayElements(env, audio, samples, JNI_ABORT);
     if (rc != 0) return NULL;
 

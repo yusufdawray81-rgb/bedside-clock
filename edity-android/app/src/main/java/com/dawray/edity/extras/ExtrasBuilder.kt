@@ -79,6 +79,7 @@ object ExtrasBuilder {
                 credit = p.credit,
                 creditUrl = p.creditUrl,
                 full = full,
+                query = p.pick.query,
             )
         }
 
@@ -169,7 +170,7 @@ object ExtrasBuilder {
             Overlay(
                 url = p.url, file = p.file, t = round(t), d = round(c.plan.end - t),
                 box = listOf(b.left, b.top, b.width, b.height).map(::round),
-                credit = p.credit, creditUrl = p.creditUrl, tilt = Clusters.tilt(k), look = "cluster",
+                credit = p.credit, creditUrl = p.creditUrl, tilt = Clusters.tilt(k), look = "cluster", query = p.pick.query,
             )
         }
     }

@@ -2,7 +2,6 @@ package com.dawray.edity.edit
 
 import com.dawray.edity.plan.CleanCut
 import com.dawray.edity.plan.EditPlan
-import com.dawray.edity.plan.Segment
 
 /**
  * Edit by script, like Descript: the video's words in play order, and cutting
@@ -30,8 +29,8 @@ object ScriptOps {
             list.filter { (_, w) -> w.cut == null && w.t >= seg.`in` - 1e-6 && w.t < seg.out - 1e-6 }
                 .sortedBy { it.value.t }
                 .forEach { (i, w) ->
-                    val s = starts[si] + (w.t - seg.`in`)
-                    val e = starts[si] + (minOf(w.end, seg.out) - seg.`in`)
+                    val s = starts[si] + (w.t - seg.`in`) / seg.speed
+                    val e = starts[si] + (minOf(w.end, seg.out) - seg.`in`) / seg.speed
                     out += ScriptWord(i, w.text, si, s, maxOf(e, s + 0.05))
                 }
         }
@@ -69,7 +68,7 @@ object ScriptOps {
             Removal(first.segment, from.coerceIn(seg.`in`, seg.out), to.coerceIn(seg.`in`, seg.out))
         }.filter { it.to > it.from }
         if (removals.isEmpty()) return plan
-        val removedTotal = removals.sumOf { it.to - it.from }
+        val removedTotal = removals.sumOf { (it.to - it.from) / plan.segments[it.segment].speed }
         if (plan.duration - removedTotal < TimelineOps.MIN_LENGTH) return plan
 
         // Last first, so earlier output times stay right while we work.
@@ -77,12 +76,12 @@ object ScriptOps {
         for (r in removals.sortedWith(compareByDescending<Removal> { it.segment }.thenByDescending { it.from })) {
             val seg = next.segments.getOrNull(r.segment) ?: continue
             if (seg.src != plan.segments[r.segment].src || r.from < seg.`in` - 1e-6 || r.to > seg.out + 1e-6) continue
-            val outStart = TimelineOps.starts(next)[r.segment] + (r.from - seg.`in`)
-            val pieces = listOf(Segment(seg.src, seg.`in`, r.from), Segment(seg.src, r.to, seg.out))
+            val outStart = TimelineOps.starts(next)[r.segment] + (r.from - seg.`in`) / seg.speed
+            val pieces = listOf(seg.copy(out = r.from), seg.copy(`in` = r.to))
                 .filter { it.out - it.`in` >= 0.05 }
             val segments = next.segments.take(r.segment) + pieces + next.segments.drop(r.segment + 1)
             if (segments.isEmpty()) return plan
-            val removedHere = (seg.out - seg.`in`) - pieces.sumOf { it.out - it.`in` }
+            val removedHere = seg.length - pieces.sumOf { it.length }
             next = TimelineOps.ripple(next.copy(segments = segments), outStart + removedHere, -removedHere)
         }
         return next

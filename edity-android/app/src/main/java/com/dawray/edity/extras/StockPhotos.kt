@@ -41,26 +41,55 @@ class StockPhotos(
         val aspect: Double,
         /** "Openverse" or "Wikimedia Commons". */
         val source: String,
+        /** What its author calls it, and the words it's filed under. */
+        val title: String = "",
+        val tags: String = "",
+        val width: Int = 0,
     ) {
         val needsCredit: Boolean get() = license.startsWith("CC BY")
 
         /** What goes on the layer, and what to paste in your caption for CC BY pictures. */
         val credit: String
             get() = if (needsCredit) "Photo by ${author.ifBlank { "unknown" }}, $license, via $source"
-            else "Photo: ${author.ifBlank { source }} (${license.lowercase()})"
+            else "Photo by ${tidy(author).ifBlank { source }}, $license"
+
+        /** "Photo by Jo Bell jobell_22 on Unsplash" is Jo Bell. Only for photos that ask for no credit: the rest keep the name as given. */
+        private fun tidy(name: String): String {
+            val words = name.removePrefix("Photo by ").removeSuffix(" on Unsplash").trim().split(Regex("\\s+")).filterNot { it.startsWith("(@") }
+            val handle = words.last()
+            return (if (words.size >= 3 && (handle.first().isLowerCase() || handle.any { it.isDigit() || it == '_' })) words.dropLast(1) else words).joinToString(" ")
+        }
     }
 
-    fun search(query: String, orientation: String?): Photo? = searchMany(query, 1, orientation).firstOrNull()
+    /**
+     * Photos an edit may use without anyone looking first: only from collections
+     * put together by photographers (StockSnap, and Unsplash's gift to Wikimedia).
+     * Anyone can upload to the rest, and what comes back for a plain word can be shocking.
+     */
+    fun trusted(query: String, count: Int, orientation: String? = null): List<Photo> {
+        if (PhotoTopics.isFaith(query)) return emptyList()
+        val first = runCatching { openverse(query, orientation, "&source=stocksnap") }
+        val second = runCatching { commons("$query hastemplate:Unsplash", 30) }
+        if (first.isFailure && second.isFailure) throw IOException("Couldn't reach the photo libraries.", second.exceptionOrNull())
+        val found = (first.getOrDefault(emptyList()) + sortByShape(second.getOrDefault(emptyList()), orientation)).filter { suits(it, query) > 0 }
+        return rank(found, query).distinctBy { it.url }.take(count)
+    }
 
     /** Up to [count] free photos for [query]; [orientation] is "landscape", "portrait", "squarish" or null. */
     fun searchMany(query: String, count: Int, orientation: String? = null): List<Photo> {
-        val fromOpenverse = runCatching { openverse(query, count, orientation) }.getOrDefault(emptyList())
-        if (fromOpenverse.size >= count) return fromOpenverse.take(count)
-        val more = runCatching { commons(query, count * 3) }.getOrDefault(emptyList())
-        return (fromOpenverse + sortByShape(more, orientation)).distinctBy { it.url }.take(count)
+        // Faith: Wikimedia only. Openverse's answers for these words include hateful ones.
+        if (PhotoTopics.isFaith(query)) return sortByShape(rank(commons(query, 30).filter { suits(it, query) > 0 }, query), orientation).take(count)
+        val first = runCatching { openverse(query, orientation) }
+        val fromOpenverse = first.getOrDefault(emptyList()).filter { suits(it, query) > 0 }
+        if (fromOpenverse.size >= count) return rank(fromOpenverse, query).take(count)
+        val second = runCatching { commons(query, count * 3) }
+        // Neither library could be reached: that's a different story from "nothing found".
+        if (first.isFailure && second.isFailure) throw IOException("Couldn't reach the photo libraries.", second.exceptionOrNull())
+        val more = sortByShape(rank(second.getOrDefault(emptyList()), query), orientation)
+        return (rank(fromOpenverse, query) + more).distinctBy { it.url }.take(count)
     }
 
-    private fun openverse(query: String, count: Int, orientation: String?): List<Photo> {
+    private fun openverse(query: String, orientation: String?, only: String = ""): List<Photo> {
         val q = URLEncoder.encode(query, "UTF-8")
         val shape = when (orientation) {
             "landscape" -> "&aspect_ratio=wide"
@@ -68,8 +97,8 @@ class StockPhotos(
             "squarish" -> "&aspect_ratio=square"
             else -> ""
         }
-        val body = get("https://api.openverse.org/v1/images/?q=$q&license=cc0,pdm,by&mature=false&page_size=${(count * 2).coerceIn(4, 20)}$shape")
-        return parseOpenverse(body).take(count)
+        val body = get("https://api.openverse.org/v1/images/?q=$q&license=cc0,pdm,by&category=photograph&mature=false&page_size=20$shape$only")
+        return parseOpenverse(body)
     }
 
     private fun commons(query: String, limit: Int): List<Photo> {
@@ -143,7 +172,15 @@ class StockPhotos(
     private fun get(url: String): String {
         val kept = cache?.let { File(it, "search-${Integer.toHexString(url.hashCode())}.json") }
         if (kept != null && kept.isFile && System.currentTimeMillis() - kept.lastModified() < 30L * 24 * 3600 * 1000) return kept.readText()
-        return online(url).also { body -> runCatching { cache?.mkdirs(); kept?.writeText(body) } }
+        // Wikimedia says "too busy" inside an ordinary answer. That isn't "nothing found", so ask again and never keep it.
+        var body = online(url)
+        for (wait in listOf(1500L, 4000L)) {
+            if (!busy(body)) break
+            Thread.sleep(wait)
+            body = online(url)
+        }
+        if (busy(body)) throw IOException("The photo library is busy.")
+        return body.also { runCatching { cache?.mkdirs(); kept?.writeText(body) } }
     }
 
     private fun online(url: String): String {
@@ -166,7 +203,34 @@ class StockPhotos(
         }
 
     companion object {
-        const val USER_AGENT = "Edity/0.9 (personal Android video editor; https://github.com/yusufdawray81-rgb/bedside-clock)"
+        fun busy(body: String): Boolean = body.trimStart().startsWith("{\"error\"") || Regex("^\\{[^\\[]{0,200}\"error\":\\{\"code\"").containsMatchIn(body)
+
+        const val USER_AGENT = "EdityVideoEditor/1.0 (Android)"
+
+        /** Words in a title that mean it isn't a photo you'd want in a video. */
+        private val notPhotos = Regex("\\b(logo|map|diagram|chart|graph|drawing|illustration|poster|engraving|stamp|scan|screenshot|icon|clipart|vector|painting|museum|book cover|advert|advertisement|postcard|plate|fig|figure)\\b")
+
+        /**
+         * How well a photo fits what was searched: the words in its title count most,
+         * then its tags; sharp pictures from photographers' libraries get a little extra.
+         * 0 or less means nothing about it says it shows [query].
+         */
+        fun suits(p: Photo, query: String): Double {
+            val words = query.lowercase().split(" ").filter { it.length > 2 }.map { it.removeSuffix("s") }
+            if (words.isEmpty()) return 1.0
+            val title = p.title.lowercase()
+            val tags = p.tags.lowercase()
+            var score = words.sumOf { w -> (if (w in title) 2.0 else 0.0) + (if (w in tags) 1.5 else 0.0) } / words.size
+            if (p.title.isBlank() && p.tags.isBlank()) score = 0.5
+            if (score <= 0) return 0.0
+            if (notPhotos.containsMatchIn(title) && !notPhotos.containsMatchIn(query.lowercase())) score -= 2.5
+            if (p.width in 1..700) score -= 0.7 else if (p.width >= 1000) score += 0.2
+            if ("stocksnap" in p.pageUrl || "rawpixel" in p.pageUrl) score += 0.8
+            return score
+        }
+
+        /** Best fit first; equally good ones keep the library's order. */
+        fun rank(list: List<Photo>, query: String): List<Photo> = list.sortedByDescending { Math.round(suits(it, query) * 2) }
 
         /** Pictures shaped like the box first. */
         fun sortByShape(list: List<Photo>, orientation: String?): List<Photo> = when (orientation) {
@@ -220,6 +284,9 @@ class StockPhotos(
                         pageUrl = p.str("foreign_landing_url") ?: url,
                         aspect = if (w != null && h != null && h > 0) w / h else 1.0,
                         source = "Openverse",
+                        title = p.str("title").orEmpty(),
+                        tags = runCatching { p["tags"]!!.jsonArray.joinToString(" ") { it.jsonObject.str("name").orEmpty() } }.getOrDefault(""),
+                        width = w?.toInt() ?: 0,
                     )
                 }.getOrNull()
             }
@@ -247,6 +314,8 @@ class StockPhotos(
                             pageUrl = info.str("descriptionurl") ?: full,
                             aspect = if (w != null && h != null && h > 0) w / h else 1.0,
                             source = "Wikimedia Commons",
+                            title = p.str("title").orEmpty().removePrefix("File:").substringBeforeLast('.').replace('_', ' '),
+                            width = info.str("width")?.toIntOrNull() ?: w?.toInt() ?: 0,
                         )
                     }.getOrNull()
                 }

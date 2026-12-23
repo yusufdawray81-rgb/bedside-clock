@@ -11,6 +11,9 @@ import android.util.Log
 import android.provider.MediaStore
 import androidx.annotation.OptIn
 import androidx.media3.common.Effect
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.SonicAudioProcessor
+import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
@@ -58,6 +61,20 @@ fun segmentItem(plan: EditPlan, index: Int): MediaItem {
         )
         .build()
 }
+
+/** The clip's own sound at its speed, with the voice kept at its normal pitch. First, so everything after it works in finished-video time. */
+@OptIn(UnstableApi::class)
+private fun speedSound(speed: Double): List<AudioProcessor> =
+    if (speed == 1.0) emptyList() else listOf(SonicAudioProcessor().apply { setSpeed(speed.toFloat()) })
+
+@OptIn(UnstableApi::class)
+private fun speedPicture(speed: Double): List<Effect> =
+    when {
+        speed == 1.0 -> emptyList()
+        // Sped-up 60 fps footage would come out at 120: drop the frames nobody can see.
+        speed > 1.0 -> listOf(SpeedChangeEffect(speed.toFloat()), FrameDropEffect.createDefaultFrameDropEffect(60f))
+        else -> listOf(SpeedChangeEffect(speed.toFloat()))
+    }
 
 /**
  * Renders the plan with Media3 Transformer: 1080p H.264 + AAC MP4, saved to
@@ -109,7 +126,7 @@ class Exporter(private val context: Context) {
             )
             val items = plan.segments.indices.map { i ->
                 EditedMediaItem.Builder(segmentItem(plan, i))
-                    .setEffects(Effects(listOf(JoinFade(plan.segments[i].out - plan.segments[i].`in`)) + audioEffects, videoEffects))
+                    .setEffects(Effects(speedSound(plan.segments[i].speed) + JoinFade(plan.segments[i].length) + audioEffects, speedPicture(plan.segments[i].speed) + videoEffects))
                     .build()
             }
             val speech = EditedMediaItemSequence(items)

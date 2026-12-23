@@ -15,6 +15,7 @@ object TitleWriter {
         "a", "an", "the", "to", "of", "for", "in", "on", "at", "by", "with", "from", "and", "or", "but", "my", "your", "is", "are", "was", "that", "this", "these",
         "it", "i", "you", "we", "they", "because", "if", "when", "so", "as", "be", "will", "can", "every",
     )
+    private val describing = setOf("whole", "entire", "own", "first", "last", "next", "best", "worst", "biggest", "most", "same", "only", "new", "daily")
     private val joins = setOf("that", "because", "when", "before", "after", "and", "but", "so", "for", "with", "from", "while", "if", "in", "on", "at", "by")
     private val small = dangling + setOf("here", "there", "what", "how", "why", "do", "does", "did", "not", "just", "going", "want", "about", "his", "her", "our", "their", "me", "all")
 
@@ -100,8 +101,8 @@ object TitleWriter {
         // Cut short: stop before the last "that", "for" or "before", so it isn't half a thought ("...changed my whole").
         val join = out.indexOfLast { it.lowercase() in joins }
         if (join >= 3) return out.take(join).dropLastWhile { it.lowercase() in dangling }.joinToString(" ")
-        // "for 7" needs its "days".
-        if (out.last().lowercase() in counts || out.last().toIntOrNull() != null) out = words.take(out.size + 1)
+        // "for 7" needs its "days", and "my whole" its "year".
+        if (out.last().lowercase() in describing || out.last().lowercase() in counts || out.last().toIntOrNull() != null) out = words.take(out.size + 1)
         while (out.size > 1 && out.last().lowercase() in dangling) out = out.dropLast(1)
         return out.joinToString(" ")
     }

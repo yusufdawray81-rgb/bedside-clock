@@ -96,18 +96,25 @@ fun ExportSheet(state: EditorState, onDismiss: () -> Unit) {
                         enabled = !state.mixing,
                         onClick = {
                             step = ExportStep.Running(0f)
+                            com.dawray.edity.edit.KeepGoing.start(context, "Exporting your video")
                             scope.launch {
                                 step = try {
                                     val uri = Exporter(context).export(state.planForExport(), state.dir) { p ->
                                         step = ExportStep.Running(p)
+                                        com.dawray.edity.edit.KeepGoing.update(context, p, "Saving it to your gallery")
                                     }
                                     state.markExported()
                                     // Learn from what you changed in an AI edit.
                                     val learned = withContext(Dispatchers.IO) {
                                         runCatching { StyleStore(context).learnFromExport(state.dir, state.committed) }.getOrNull()
                                     }
+                                    com.dawray.edity.edit.KeepGoing.finish(context, "Your video is saved", "It's in your gallery, in the Edity album.")
                                     ExportStep.Done(uri, learned)
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    com.dawray.edity.edit.KeepGoing.stop(context)
+                                    throw e
                                 } catch (e: Exception) {
+                                    com.dawray.edity.edit.KeepGoing.finish(context, "The export didn't work", e.message ?: "Something went wrong.")
                                     ExportStep.Failed(e.message ?: "Something went wrong.")
                                 }
                             }
@@ -120,7 +127,7 @@ fun ExportSheet(state: EditorState, onDismiss: () -> Unit) {
                     Spacer(Modifier.height(20.dp))
                     GoldBar(s.progress)
                     Spacer(Modifier.height(12.dp))
-                    Text("Keep Edity open until it's done.", style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted)
+                    Text("You can use other apps. I'll tell you when it's done.", style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted)
                 }
                 is ExportStep.Done -> {
                     Edi(size = 120.dp)

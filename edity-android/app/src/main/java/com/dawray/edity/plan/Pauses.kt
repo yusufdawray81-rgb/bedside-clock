@@ -1,5 +1,6 @@
 package com.dawray.edity.plan
 
+import com.dawray.edity.edit.TimelineOps
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.sqrt
@@ -48,17 +49,29 @@ object Pauses {
         return out
     }
 
-    /** Cuts the quiet ranges (source time, per source id) out of every clip. Parts under 0.1 s are dropped. */
+    /**
+     * Cuts the quiet ranges (source time, per source id) out of every clip. Parts under 0.1 s
+     * are dropped. Text, photos, zooms and the title move with the footage they sit on.
+     */
     fun remove(plan: EditPlan, silences: Map<String, List<Pair<Double, Double>>>): EditPlan {
-        val segs = plan.segments.flatMap { seg ->
+        var next = plan
+        for (i in plan.segments.indices.reversed()) {
+            val seg = plan.segments[i]
             var parts = listOf(seg.`in` to seg.out)
             for ((a, b) in silences[seg.src].orEmpty()) {
                 parts = parts.flatMap { (s, e) ->
                     if (b <= s || a >= e) listOf(s to e) else listOf(s to max(s, a), minOf(e, b) to e)
                 }
             }
-            parts.filter { (s, e) -> e - s >= 0.1 }.map { (s, e) -> seg.copy(`in` = s, out = e) }
+            parts = parts.filter { (s, e) -> e - s >= 0.1 }
+            // What goes, last first, so earlier times stay right while things move.
+            val edges = listOf(seg.`in`) + parts.flatMap { listOf(it.first, it.second) } + seg.out
+            val start = TimelineOps.starts(plan)[i]
+            for ((a, b) in edges.chunked(2).map { it[0] to it[1] }.filter { (a, b) -> b - a > 1e-9 }.reversed()) {
+                next = TimelineOps.ripple(next, start + (b - seg.`in`) / seg.speed, -(b - a) / seg.speed)
+            }
+            next = next.copy(segments = next.segments.take(i) + parts.map { (s, e) -> seg.copy(`in` = s, out = e) } + next.segments.drop(i + 1))
         }
-        return if (segs.isEmpty()) plan else plan.copy(segments = segs)
+        return if (next.segments.isEmpty()) plan else next
     }
 }

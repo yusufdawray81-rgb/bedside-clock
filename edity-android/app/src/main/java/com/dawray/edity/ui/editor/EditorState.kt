@@ -24,6 +24,15 @@ sealed interface Selection {
     data class Clip(val index: Int) : Selection
     data class Sound(val id: String) : Selection
     data class Layer(val id: String) : Selection
+    /** The big title at the top. */
+    data object Title : Selection
+    /** A photo in plan.overlays (its whole group moves and trims together). */
+    data class Photo(val index: Int) : Selection
+    /** The caption that starts with this word of plan.words. */
+    data class Caption(val word: Int) : Selection
+    /** A sound cue in plan.sfx (a whoosh on a cut, a ding on a word). */
+    data class Cue(val index: Int) : Selection
+    data object Music : Selection
 }
 
 /**
@@ -96,6 +105,11 @@ class EditorState(
             is Selection.Clip -> if (s.index !in next.segments.indices) selection = null
             is Selection.Sound -> if (next.audioClips.none { it.id == s.id }) selection = null
             is Selection.Layer -> if (next.layers.none { it.id == s.id }) selection = null
+            Selection.Title -> if (next.hook == null) selection = null
+            is Selection.Photo -> if (s.index !in next.overlays.indices || next.overlays.size != before.overlays.size) selection = null
+            is Selection.Caption -> if (next.captions == null || next.words.getOrNull(s.word)?.cut != null || next.words.size != before.words.size) selection = null
+            is Selection.Cue -> if (s.index !in next.sfx.indices || next.sfx.size != before.sfx.size) selection = null
+            Selection.Music -> if (next.music == null) selection = null
             null -> {}
         }
         time = time.coerceIn(0.0, next.duration)

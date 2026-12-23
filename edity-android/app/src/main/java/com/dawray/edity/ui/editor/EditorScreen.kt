@@ -28,6 +28,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Autorenew
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Title
 import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.ui.text.style.TextAlign
@@ -119,7 +125,9 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.dawray.edity.data.Format
 import com.dawray.edity.edit.Projects
+import com.dawray.edity.edit.PhotoOps
 import com.dawray.edity.edit.TimelineOps
+import com.dawray.edity.edit.TitleOps
 import com.dawray.edity.edit.segmentItem
 import com.dawray.edity.look.Zooms
 import com.dawray.edity.plan.AudioClip
@@ -203,8 +211,18 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
     // Rebuild the clip list when the cut changes, staying at the same moment.
     LaunchedEffect(committed.segments, committed.sources) {
         val pos = TimelineOps.positionAt(committed, state.time)
-        player.setMediaItems(committed.segments.indices.map { segmentItem(committed, it) }, pos.index, (pos.offset * 1000).toLong())
+        player.setMediaItems(committed.segments.indices.map { segmentItem(committed, it) }, pos.index, (TimelineOps.sourceTime(committed, pos) * 1000).toLong())
         player.prepare()
+    }
+    // Leaving the app stops the video, and coming back draws the paused picture again.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, player) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) player.pause()
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_START) player.redraw()
+        }
+        lifecycle.addObserver(o)
+        onDispose { lifecycle.removeObserver(o) }
     }
     val liveGrade = remember(projectId) { LiveGradeEffect().also { player.setVideoEffects(listOf<Effect>(it)) } }
     LaunchedEffect(state.plan.grade) {
@@ -226,12 +244,15 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
     val density = LocalDensity.current
     var pps by remember { mutableFloatStateOf(with(density) { 64.dp.toPx() }) }
     val scroll = rememberScrollState()
+    // The speed of the clip that's playing.
+    fun playSpeed() = state.committed.segments.getOrNull(player.currentMediaItemIndex)?.speed ?: 1.0
     LaunchedEffect(player) {
         while (true) {
             withFrameMillis { }
             if (player.isPlaying) {
                 val starts = TimelineOps.starts(state.committed)
-                state.time = (starts.getOrNull(player.currentMediaItemIndex) ?: 0.0) + player.currentPosition / 1000.0
+                state.time = (starts.getOrNull(player.currentMediaItemIndex) ?: 0.0) + player.currentPosition / 1000.0 / playSpeed()
+                if (player.playbackParameters.speed != playSpeed().toFloat()) player.setPlaybackSpeed(playSpeed().toFloat())
                 scroll.scrollTo((state.time * pps).roundToInt())
                 if (bedPlayer.mediaItemCount > 0) {
                     if (!bedPlayer.playWhenReady) bedPlayer.play()
@@ -249,7 +270,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                 if (abs(t - state.time) > 0.01 || player.playbackState == Player.STATE_IDLE) {
                     state.time = t
                     val pos = TimelineOps.positionAt(state.committed, t)
-                    player.seekTo(pos.index, (pos.offset * 1000).toLong())
+                    player.seekTo(pos.index, (TimelineOps.sourceTime(state.committed, pos) * 1000).toLong())
                     if (bedPlayer.mediaItemCount > 0) bedPlayer.seekTo((t * 1000).toLong())
                 }
             }
@@ -263,6 +284,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                 state.time = 0.0
                 player.seekTo(0, 0)
             }
+            player.setPlaybackSpeed(playSpeed().toFloat())
             player.play()
         }
     }
@@ -326,6 +348,8 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
     var volumeFor by remember { mutableStateOf<VolumeTarget?>(null) }
     var exporting by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
+    /** The caption being retyped: the place of its first word in plan.words. */
+    var phrase by remember { mutableStateOf<Int?>(null) }
     var voiceStart by remember { mutableStateOf(0.0) }
     val tools = remember { EditTools(context) }
 
@@ -426,13 +450,14 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                     }) { state.edi(if (found > 0) "$found um${if (found == 1) "" else "s"} gone. You sound sharp." else "No ums found. Smooth talker.", 4) }
                 }
                 "clean_sound" -> cleanSound()
+                "photos" -> sheet = Sheet.Photos(null)
                 "title" -> {
                     val next = if (c.value.isBlank()) null else EdiActions.apply(state.committed, c, profile)
                     if (next != null) {
                         state.commit(next)
                         state.edi("New title: ${next.hook?.text}", 4)
                     } else if (c.value.isBlank()) {
-                        sheet = Sheet.Text(null)
+                        sheet = Sheet.Title
                     } else {
                         say("A title needs 3 to 8 words.")
                     }
@@ -468,23 +493,47 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
             if (cutoutNext) cutoutLayer(layer.copy(start = state.time))
         }
     }
-    /** Downloads a stock photo into the project and adds it as a layer, with the photographer's credit. */
-    fun addStockPhoto(photo: com.dawray.edity.extras.StockPhotos.Photo, api: com.dawray.edity.extras.StockPhotos) {
-        state.runJob("Getting your photo…", ::say, { _ ->
-            val name = "stock-${System.currentTimeMillis()}.jpg"
-            val w = 1080
-            val h = (w / photo.aspect.coerceIn(0.3, 3.0)).toInt()
-            api.download(photo, w, h, java.io.File(state.dir, name))
-            val start = state.time.coerceAtMost((state.committed.duration - 0.5).coerceAtLeast(0.0))
-            val layer = Layer(
-                id = state.newLayerId(), kind = Layer.PHOTO, start = start, end = minOf(start + 3.0, state.committed.duration).coerceAtLeast(start + TimelineOps.MIN_LENGTH),
-                x = 0.5, y = 0.45, scale = 0.6, file = name, aspect = w.toDouble() / h,
-                credit = photo.credit,
-            )
-            TimelineOps.addLayer(state.committed, layer)
+    /** Puts web photos in: a new group at the playhead, or in place of the one being swapped. */
+    fun addWebPhotos(photos: List<com.dawray.edity.extras.StockPhotos.Photo>, query: String, swap: Int?) {
+        val before = state.committed
+        state.runJob(if (photos.size == 1) "Getting your photo…" else "Getting your photos…", ::say, { progress ->
+            val finder = com.dawray.edity.extras.PhotoFinder(context)
+            val like = (swap?.let { before.overlays.getOrNull(it) } ?: before.overlays.firstOrNull { it.look == "cluster" })?.box
+            val (outW, outH) = if (before.aspect == "16:9") 1920 to 1080 else 1080 to 1920
+            val w = ((like?.get(2) ?: 0.21) * outW * 1.5).toInt().coerceIn(120, 1600)
+            val h = ((like?.get(3) ?: 0.16) * outH * 1.5).toInt().coerceIn(120, 2400)
+            val got = photos.mapIndexedNotNull { i, p ->
+                progress(i.toFloat() / photos.size, "Getting photo ${i + 1} of ${photos.size}…")
+                runCatching { finder.save(p, query, state.dir, w, h) }.getOrNull()
+            }
+            if (got.isEmpty()) throw IllegalStateException("That photo wouldn't download. Try another one.")
+            if (swap != null) PhotoOps.swap(before, swap, got.first()) else PhotoOps.add(before, got, state.time)
         }) { next ->
-            next.layers.lastOrNull()?.let { state.selection = Selection.Layer(it.id) }
-            state.edi(if (photo.needsCredit) "${photo.credit}. Drag it where you want it." else "Free to use. Drag it where you want it.", 4)
+            state.selection = Selection.Photo(swap ?: next.overlays.indexOfFirst { o -> before.overlays.none { it.file == o.file } }.coerceAtLeast(0))
+            state.edi(if (swap != null) "Swapped." else "In. Drag them on the video to move them.")
+        }
+    }
+
+    /** Finds photos for everything that's said. [fresh] starts over instead of filling the gaps. */
+    fun findPhotos(fresh: Boolean) {
+        val old = state.committed
+        val from = if (fresh) PhotoOps.groups(old).map { old.overlays[it.first] }.fold(old) { p, o -> PhotoOps.removeGroup(p, p.overlays.indexOf(o)) } else old
+        player.pause()
+        state.runJob("Listening for things to show…", ::say, { progress -> tools.findPhotos(from, state.dir, progress) }) { next ->
+            val n = next.overlays.size - from.overlays.size
+            state.edi("$n photos in. Tap one to swap it.", 5)
+            next.overlays.firstOrNull()?.let { o -> scope.launch { scroll.scrollTo(((o.t + 0.3) * pps).roundToInt()) } }
+        }
+    }
+
+    /** Edits what's picked: the words of a text, the title or a caption, or swaps a photo. */
+    fun openPicked() {
+        when (val sel = state.selection) {
+            is Selection.Layer -> state.committed.layers.firstOrNull { it.id == sel.id && it.kind == Layer.TEXT }?.let { sheet = Sheet.Text(it) }
+            Selection.Title -> sheet = Sheet.Title
+            is Selection.Photo -> sheet = Sheet.Photos(sel.index)
+            is Selection.Caption -> phrase = sel.word
+            else -> {}
         }
     }
 
@@ -500,7 +549,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
     Box(Modifier.fillMaxSize().background(EdityColors.Navy).safeDrawingPadding()) {
         if (fullscreen) {
             Column(Modifier.fillMaxSize()) {
-                Preview(state, player, Modifier.weight(1f).fillMaxWidth(), onTap = ::togglePlay)
+                Preview(state, player, Modifier.weight(1f).fillMaxWidth(), onTap = ::togglePlay, onOpen = ::openPicked)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     PlayButton(playing, ::togglePlay)
                     Spacer(Modifier.width(12.dp))
@@ -517,7 +566,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                     onExport = { player.pause(); exporting = true },
                 )
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Preview(state, player, Modifier.fillMaxSize(), onTap = ::togglePlay)
+                    Preview(state, player, Modifier.fillMaxSize(), onTap = ::togglePlay, onOpen = ::openPicked)
                     BuddyBadge(
                         line = state.ediLine,
                         onClick = { player.pause(); sheet = Sheet.Buddy },
@@ -535,10 +584,11 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                     onRedo = { player.pause(); state.redo() },
                     onFullscreen = { fullscreen = true },
                 )
-                val timeline = timelineHeight(plan)
-                Box(Modifier.heightIn(max = 236.dp).verticalScroll(rememberScrollState())) {
+                val rows = remember(plan) { TimelineRows(plan) }
+                Box(Modifier.heightIn(max = 264.dp).verticalScroll(rememberScrollState())) {
                     TimelineView(
                         state = state,
+                        rows = rows,
                         cache = cache,
                         pps = pps,
                         onPps = { pps = it },
@@ -551,7 +601,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                             state.commit(state.committed.copy(videoVolume = next))
                             say(if (next == 0.0) "Clip sound muted." else "Clip sound back on.")
                         },
-                        modifier = Modifier.height(timeline),
+                        modifier = Modifier.height(rows.height),
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -565,6 +615,8 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                                     state.edi(listOf("Clean cut.", "Snip!", "Nice split.").random())
                                 }
                             },
+                            Tool("Speed", Icons.Rounded.Speed) { player.pause(); sheet = Sheet.Speed(sel.index) },
+                            Tool("Closer", Icons.Rounded.ZoomIn) { player.pause(); sheet = Sheet.Framing(sel.index) },
                             Tool("Volume", Icons.AutoMirrored.Rounded.VolumeUp) { volumeFor = VolumeTarget.Clips },
                             Tool("Copy", Icons.Rounded.ContentCopy) { state.commit(TimelineOps.duplicate(state.committed, sel.index)) },
                             Tool("Move left", Icons.AutoMirrored.Rounded.ArrowBack) {
@@ -617,9 +669,74 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                             onClose = { state.selection = null },
                         )
                     }
+                    Selection.Title -> ToolRow(
+                        listOf(
+                            Tool("Edit", Icons.Rounded.TextFields) { sheet = Sheet.Title },
+                            Tool("Delete", Icons.Rounded.Delete, danger = true) { state.commit(state.committed.copy(hook = null)) },
+                        ),
+                        onClose = { state.selection = null },
+                    )
+                    is Selection.Photo -> {
+                        val group = PhotoOps.groupOf(plan, sel.index)
+                        plan.overlays.getOrNull(sel.index)?.credit?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, style = MaterialTheme.typography.labelMedium, color = EdityColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp))
+                        }
+                        ToolRow(
+                            listOfNotNull(
+                                Tool("Swap", Icons.Rounded.Autorenew) { player.pause(); sheet = Sheet.Photos(sel.index) },
+                                Tool(if ((group?.members?.size ?: 1) > 1) "Delete one" else "Delete", Icons.Rounded.Delete, danger = true) { state.commit(PhotoOps.remove(state.committed, sel.index)) },
+                                if ((group?.members?.size ?: 1) > 1) Tool("Delete all ${group!!.members.size}", Icons.Rounded.DeleteSweep, danger = true) { state.commit(PhotoOps.removeGroup(state.committed, sel.index)) } else null,
+                            ),
+                            onClose = { state.selection = null },
+                        )
+                    }
+                    is Selection.Caption -> ToolRow(
+                        listOf(
+                            Tool("Fix words", Icons.Rounded.TextFields) { phrase = sel.word },
+                            Tool("Style", Icons.Rounded.ClosedCaption) { sheet = Sheet.Captions },
+                            Tool("Cut from video", Icons.Rounded.ContentCut, danger = true) {
+                                val mine = rows.captions.firstOrNull { it.words.first().index == sel.word }?.words?.map { it.index }?.toSet().orEmpty()
+                                val words = com.dawray.edity.edit.ScriptOps.words(state.committed)
+                                val next = com.dawray.edity.edit.ScriptOps.cut(state.committed, words, words.indices.filter { words[it].index in mine }.toSet())
+                                if (next == state.committed) say("I can't cut every word. Leave something to watch!") else {
+                                    state.commit(next)
+                                    state.selection = null
+                                    state.edi("Cut, words and picture. Undo brings it back.")
+                                }
+                            },
+                        ),
+                        onClose = { state.selection = null },
+                    )
+                    is Selection.Cue -> ToolRow(
+                        listOf(
+                            Tool("Hear it", Icons.Rounded.PlayArrow) {
+                                state.committed.sfx.getOrNull(sel.index)?.let { c -> scope.launch { playOnce(context, withContext(Dispatchers.IO) { tools.soundEffect(state.dir, c.file) }) } }
+                            },
+                            Tool("Change", Icons.Rounded.Autorenew) { sheet = Sheet.Sfx },
+                            Tool("Delete", Icons.Rounded.Delete, danger = true) { state.commit(state.committed.copy(sfx = state.committed.sfx.filterIndexed { k, _ -> k != sel.index })) },
+                        ),
+                        onClose = { state.selection = null },
+                    )
+                    Selection.Music -> ToolRow(
+                        listOf(
+                            Tool("Volume", Icons.AutoMirrored.Rounded.VolumeUp) { volumeFor = VolumeTarget.Music },
+                            Tool("Delete", Icons.Rounded.Delete, danger = true) { state.commit(state.committed.copy(music = null)) },
+                        ),
+                        onClose = { state.selection = null },
+                    )
                     null -> ToolRow(
                         listOf(
+                            Tool("Split", Icons.Rounded.ContentCut) {
+                                player.pause()
+                                val next = TimelineOps.split(state.committed, state.time)
+                                if (next == state.committed) say("Move the white line to where you want the cut, then tap Split.") else {
+                                    state.commit(next)
+                                    state.selection = Selection.Clip(TimelineOps.positionAt(next, state.time + 0.01).index)
+                                }
+                            },
+                            Tool("Photos", Icons.Rounded.PhotoLibrary) { player.pause(); sheet = Sheet.Photos(null) },
                             Tool("Text", Icons.Rounded.TextFields) { sheet = Sheet.Text(null) },
+                            Tool("Title", Icons.Rounded.Title) { player.pause(); sheet = Sheet.Title },
                             Tool("Captions", Icons.Rounded.ClosedCaption) { openCaptions() },
                             Tool("Audio", Icons.Rounded.MusicNote) { addAudio.launch(arrayOf("audio/*")) },
                             Tool("Sound FX", Icons.Rounded.GraphicEq) { sheet = Sheet.Sfx },
@@ -630,7 +747,6 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                             Tool("Adjust", Icons.Rounded.Tune) { sheet = Sheet.Adjust },
                             Tool("Filters", Icons.Rounded.Filter) { sheet = Sheet.Filters },
                             Tool("Looks", Icons.Rounded.AutoAwesome) { sheet = Sheet.Looks },
-                            Tool("Overlay", Icons.Rounded.Layers) { sheet = Sheet.Overlay },
                             Tool("Sticker", Icons.Rounded.EmojiEmotions) { sheet = Sheet.Stickers },
                             Tool("Cutout", Icons.Rounded.AutoFixHigh) { pickPhoto(true) },
                             Tool("Doodles", Icons.Rounded.Draw) { player.pause(); sheet = Sheet.Doodle },
@@ -676,7 +792,9 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
             onPreview = { id -> scope.launch { playOnce(context, withContext(Dispatchers.IO) { tools.soundEffect(state.dir, id) }) } },
         ) { id, name ->
             sheet = null
-            scope.launch {
+            val cue = (state.selection as? Selection.Cue)?.index
+            if (cue != null) state.commit(state.committed.copy(sfx = state.committed.sfx.mapIndexed { k, c -> if (k == cue) c.copy(file = id) else c }))
+            else scope.launch {
                 val f = withContext(Dispatchers.IO) { tools.soundEffect(state.dir, id) }
                 addSoundFile(f, name)
             }
@@ -702,6 +820,13 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
         ) { g -> sheet = null; state.commit(state.committed.copy(grade = g)) }
         Sheet.Filters -> FilterSheet(
             initial = state.committed.grade,
+            frame = androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null) {
+                val plan = state.committed
+                val at = TimelineOps.positionAt(plan, state.time)
+                val clip = plan.segments.getOrNull(at.index) ?: return@produceState
+                val uri = plan.sources.firstOrNull { it.id == clip.src }?.uri ?: return@produceState
+                value = cache.frame(uri, clip.`in` + TimelineOps.sourceTime(plan, at))
+            }.value,
             onChange = { g -> state.preview(state.committed.copy(grade = g)) },
         ) { g -> sheet = null; state.commit(state.committed.copy(grade = g)) }
         Sheet.Captions -> CaptionsSheet(
@@ -765,18 +890,56 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
             onSeek = { t -> scope.launch { scroll.scrollTo((t * pps).roundToInt()) } },
             onDismiss = { if (sheet == Sheet.Script) sheet = null },
         )
-        Sheet.Overlay -> OverlaySheet(
+        is Sheet.Photos -> PhotosSheet(
+            plan = state.committed,
+            dir = state.dir,
+            swap = sh.swap,
+            onFindAll = { fresh -> sheet = null; findPhotos(fresh) },
+            onGoTo = { i ->
+                sheet = null
+                state.committed.overlays.getOrNull(i)?.let { o -> scope.launch { scroll.scrollTo(((o.t + 0.2) * pps).roundToInt()) } }
+                state.selection = Selection.Photo(i)
+            },
             onFromPhone = { pickPhoto(false) },
-            onStock = { p, api -> addStockPhoto(p, api) },
-            onDismiss = { if (sheet == Sheet.Overlay) sheet = null },
+            onPick = { photos, q -> sheet = null; addWebPhotos(photos, q, sh.swap) },
+            onDismiss = { if (sheet == sh) sheet = null },
         )
+        Sheet.Title -> {
+            val said = remember(state.committed.words, state.committed.segments) { com.dawray.edity.look.TitleWriter.write(com.dawray.edity.look.Timeline(state.committed).words())?.first }
+            TitleSheet(
+                initial = state.committed.hook ?: com.dawray.edity.plan.Hook(
+                    "", end = minOf(3.0, state.committed.duration), top = com.dawray.edity.style.MyStyle.title.y - 0.045, source = "you", look = com.dawray.edity.style.MyStyle.title.look,
+                ),
+                suggestion = said,
+                onChange = { h ->
+                    state.preview(state.committed.copy(hook = h))
+                    if (state.time < h.start || state.time >= h.end) scope.launch { scroll.scrollTo(((h.start + 0.4) * pps).roundToInt()) }
+                },
+                onDone = { h -> sheet = null; if (h != state.committed.hook) state.commit(state.committed.copy(hook = h)) },
+                onCancel = { sheet = null; state.cancelPreview() },
+            )
+        }
+        is Sheet.Speed -> SpeedSheet(
+            value = state.committed.segments.getOrNull(sh.clip)?.speed ?: 1.0,
+            seconds = state.committed.segments.getOrNull(sh.clip)?.let { it.out - it.`in` } ?: 0.0,
+            several = state.committed.segments.size > 1,
+            onChange = { v, all -> state.preview(if (all) TimelineOps.speedAll(state.committed, v) else TimelineOps.speed(state.committed, sh.clip, v)) },
+        ) { sheet = null; if (state.plan != state.committed) state.commit(state.plan) }
+        is Sheet.Framing -> FramingSheet(
+            value = TimelineOps.framing(state.committed, sh.clip),
+            onChange = { state.preview(TimelineOps.frame(state.committed, sh.clip, it)) },
+        ) { v ->
+            sheet = null
+            if (abs(v - TimelineOps.framing(state.committed, sh.clip)) > 0.004) state.commit(TimelineOps.frame(state.committed, sh.clip, v)) else state.cancelPreview()
+        }
         Sheet.Buddy -> BuddySheet(
             plan = state.committed,
             onRemovePauses = { removePauses() },
             onCleanSound = { cleanSound() },
             onAsk = { askEdi(it) },
             onCaptions = { openCaptions() },
-            onTitle = { sheet = Sheet.Text(null) },
+            onTitle = { sheet = Sheet.Title },
+            onPhotos = { sheet = Sheet.Photos(null) },
             onDismiss = { if (sheet == Sheet.Buddy) sheet = null },
         )
         else -> {}
@@ -799,6 +962,15 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
             confirmButton = { TextAction("None of these", { unsure = null }, color = EdityColors.Muted) },
         )
     }
+    phrase?.let { first ->
+        val group = remember(first, state.committed) { TimelineRows(state.committed).captions.firstOrNull { it.words.first().index == first } }
+        if (group == null) phrase = null else com.dawray.edity.ui.screens.NameDialog(
+            "Fix the words", group.words.joinToString(" ") { state.committed.words[it.index].text }, onClose = { phrase = null }, limit = 80,
+        ) { text ->
+            phrase = null
+            state.commit(com.dawray.edity.edit.CaptionOps.retype(state.committed, group.words.map { it.index }, text))
+        }
+    }
     if (renaming) {
         com.dawray.edity.ui.screens.NameDialog("Name this project", plan.name, onClose = { renaming = false }) { state.rename(it); renaming = false }
     }
@@ -806,9 +978,10 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
         val current = when (target) {
             VolumeTarget.Clips -> state.committed.videoVolume
             is VolumeTarget.Sound -> state.committed.audioClips.firstOrNull { it.id == target.id }?.volume ?: 1.0
+            VolumeTarget.Music -> Math.pow(10.0, ((state.committed.music?.gainDb ?: -18.0) + 12) / 20).coerceIn(0.0, 2.0)
         }
         VolumeSheet(
-            title = if (target == VolumeTarget.Clips) "Clip sound" else "Sound volume",
+            title = when (target) { VolumeTarget.Clips -> "Clip sound"; VolumeTarget.Music -> "Music"; else -> "Sound volume" },
             max = if (target == VolumeTarget.Clips) 1.0 else 2.0,
             value = current,
             onDismiss = { volumeFor = null },
@@ -817,6 +990,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                 when (target) {
                     VolumeTarget.Clips -> state.committed.copy(videoVolume = v)
                     is VolumeTarget.Sound -> TimelineOps.audioVolume(state.committed, target.id, v)
+                    VolumeTarget.Music -> state.committed.copy(music = state.committed.music?.copy(gainDb = if (v < 0.005) -60.0 else 20 * Math.log10(v) - 12))
                 },
             )
         }
@@ -838,6 +1012,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
 private sealed interface VolumeTarget {
     data object Clips : VolumeTarget
     data class Sound(val id: String) : VolumeTarget
+    data object Music : VolumeTarget
 }
 
 /** The tool panel that's open. */
@@ -851,7 +1026,11 @@ private sealed interface Sheet {
     data object Captions : Sheet
     data object Buddy : Sheet
     data object Doodle : Sheet
-    data object Overlay : Sheet
+    /** Web photos: to add, or to swap the one at this place in plan.overlays. */
+    data class Photos(val swap: Int?) : Sheet
+    data object Title : Sheet
+    data class Framing(val clip: Int) : Sheet
+    data class Speed(val clip: Int) : Sheet
     data object Script : Sheet
     data object Why : Sheet
     data object Transitions : Sheet
@@ -868,13 +1047,22 @@ private fun displayName(context: Context, uri: Uri): String = runCatching {
  * The finished frame: video cropped to 9:16, zooms, captions and layers.
  * Tap a layer to select it; drag to move it, pinch to resize and twist to turn it.
  */
+/** Draws a paused picture again. A seek to exactly where it is gets skipped, so this goes one millisecond back or forth. */
+private fun ExoPlayer.redraw() {
+    if (!isPlaying && mediaItemCount > 0) seekTo(currentMediaItemIndex, currentPosition xor 1L)
+}
+
 @OptIn(UnstableApi::class)
 @Composable
-private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, onTap: () -> Unit) {
+private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, onTap: () -> Unit, onOpen: () -> Unit) {
     val context = LocalContext.current
     val plan = state.plan
     val layerPainter = remember(state.dir) { LayerPainter(context, state.dir) }
-    val painter = remember(plan) { OverlayPainter(context, plan, state.dir, layerPainter) }
+    val photos = remember(state.dir) { mutableMapOf<String, android.graphics.Bitmap?>() }
+    val painter = remember(plan) { OverlayPainter(context, plan, state.dir, layerPainter, photos) }
+    val currentOpen by rememberUpdatedState(onOpen)
+    /** While something is dragged: which middle lines it has snapped to (up-down, across). */
+    var snapped by remember { mutableStateOf(false to false) }
     val looksPainter = remember(plan.looks, plan.transitions) { LooksPainter(plan) }
     val currentPainter by rememberUpdatedState(painter)
     val currentTap by rememberUpdatedState(onTap)
@@ -911,10 +1099,17 @@ private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, o
             ) {
                 AndroidView(
                     factory = { ctx ->
-                        PlayerView(ctx).apply {
+                        // A texture, not a surface: it zooms and moves together with the captions, and keeps its picture when the preview changes size.
+                        (android.view.LayoutInflater.from(ctx).inflate(com.dawray.edity.R.layout.preview_player, null) as PlayerView).apply {
                             this.player = player
                             useController = false
                             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                            // A paused picture is only drawn once, so draw it again to fit when the preview settles at a new size.
+                            // Twice: the first frame after a resize still lands in a buffer of the old size, which leaves a black strip.
+                            val redraw = Runnable { player.redraw() }
+                            addOnLayoutChangeListener { v, l, t, r, b, ol, ot, or, ob ->
+                                if (r - l != or - ol || b - t != ob - ot) { v.removeCallbacks(redraw); v.postDelayed(redraw, 120); v.postDelayed(redraw, 600) }
+                            }
                             setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                         }
                     },
@@ -934,11 +1129,15 @@ private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, o
                             val down = awaitFirstDown()
                             val w = size.width
                             val h = size.height
-                            val hit = currentPainter.layerAt(state.time, down.position.x, down.position.y, w, h)
-                            if (hit != null) {
-                                player.pause()
-                                state.selection = Selection.Layer(hit.id)
-                            }
+                            val p = currentPainter
+                            val x = down.position.x
+                            val y = down.position.y
+                            // What's under the finger, front to back.
+                            val hit: Selection? = p.layerAt(state.time, x, y, w, h)?.let { Selection.Layer(it.id) }
+                                ?: Selection.Title.takeIf { p.titleRect?.contains(x, y) == true }
+                                ?: p.captionRect?.takeIf { it.contains(x, y) }?.let { p.captionAt(state.time) }?.let { Selection.Caption(it) }
+                                ?: p.photoAt(state.time, x, y, w, h)?.let { Selection.Photo(it) }
+                            val again = hit != null && hit == state.selection
                             val start = state.committed
                             var moved = false
                             var dx = 0f
@@ -953,26 +1152,47 @@ private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, o
                                     dy += pan.y
                                     zoom *= event.calculateZoom()
                                     turn += event.calculateRotation()
-                                    if (abs(dx) + abs(dy) > 6 || zoom != 1f || turn != 0f) moved = true
+                                    if (!moved && (abs(dx) + abs(dy) > viewConfiguration.touchSlop || abs(zoom - 1f) > 0.04f || abs(turn) > 4f)) {
+                                        moved = true
+                                        player.pause()
+                                        state.selection = hit
+                                    }
                                     if (moved) {
                                         event.changes.forEach { it.consume() }
                                         state.preview(
-                                            TimelineOps.updateLayer(start, hit.id) { l ->
-                                                l.copy(
-                                                    x = (l.x + dx / w).coerceIn(0.0, 1.0),
-                                                    y = (l.y + dy / h).coerceIn(0.0, 1.0),
-                                                    scale = (l.scale * zoom).coerceIn(0.02, 3.0),
-                                                    rotation = l.rotation + turn,
-                                                )
+                                            when (hit) {
+                                                is Selection.Layer -> TimelineOps.updateLayer(start, hit.id) { l ->
+                                                    // The middle of the picture pulls a little, so centring is easy.
+                                                    val nx = (l.x + dx / w).let { if (abs(it - 0.5) < 0.015) 0.5 else it }
+                                                    val ny = (l.y + dy / h).let { if (abs(it - 0.5) < 0.01) 0.5 else it }
+                                                    snapped = (nx == 0.5) to (ny == 0.5)
+                                                    l.copy(x = nx.coerceIn(0.0, 1.0), y = ny.coerceIn(0.0, 1.0), scale = (l.scale * zoom).coerceIn(0.02, 3.0), rotation = l.rotation + turn)
+                                                }
+                                                is Selection.Photo -> {
+                                                    val box = PhotoOps.groupOf(start, hit.index)?.members?.map { start.overlays[it].box }
+                                                    val mid = if (box == null) 0.5 else (box.minOf { it[0] } + box.maxOf { it[0] + it[2] }) / 2
+                                                    val nx = (dx / w).toDouble().let { if (abs(mid + it - 0.5) < 0.015) 0.5 - mid else it }
+                                                    snapped = (abs(mid + nx - 0.5) < 1e-6) to false
+                                                    PhotoOps.place(start, hit.index, nx, (dy / h).toDouble(), zoom.toDouble())
+                                                }
+                                                Selection.Title -> TitleOps.place(start, (dy / h).toDouble(), zoom.toDouble())
+                                                is Selection.Caption -> start.captions?.let { c ->
+                                                    start.copy(captions = c.copy(y = (c.y + dy / h).coerceIn(0.1, 0.92), look = c.look?.let { it.copy(size = (it.size * zoom).coerceIn(0.035, 0.13)) }))
+                                                } ?: start
+                                                else -> start
                                             },
                                         )
                                     }
                                 }
                             } while (event.changes.any { it.pressed })
-                            if (hit == null) {
-                                if (state.selection is Selection.Layer) state.selection = null else currentTap()
-                            } else if (moved) {
-                                state.commit(state.plan)
+                            snapped = false to false
+                            when {
+                                moved -> state.commit(state.plan)
+                                // First tap picks it, the next one opens it.
+                                again -> { player.pause(); currentOpen() }
+                                hit != null -> { player.pause(); state.selection = hit }
+                                state.selection != null -> state.selection = null
+                                else -> currentTap()
                             }
                         }
                     },
@@ -980,6 +1200,19 @@ private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, o
                 drawIntoCanvas {
                     painter.draw(it.nativeCanvas, state.time, size.width.toInt(), size.height.toInt())
                     looksPainter.draw(it.nativeCanvas, state.time, size.width.toInt(), size.height.toInt())
+                }
+                if (snapped.first) drawLine(EdityColors.Golden, Offset(size.width / 2, 0f), Offset(size.width / 2, size.height), 1.dp.toPx())
+                if (snapped.second) drawLine(EdityColors.Golden, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), 1.dp.toPx())
+                fun outline(r: android.graphics.RectF) = drawRoundRect(
+                    EdityColors.Golden, topLeft = Offset(r.left, r.top), size = Size(r.width(), r.height()),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()), style = Stroke(width = 2.dp.toPx()),
+                )
+                when (val picked = state.selection) {
+                    Selection.Title -> painter.titleRect?.let(::outline)
+                    is Selection.Caption -> if (painter.captionAt(state.time) == picked.word) painter.captionRect?.let(::outline)
+                    is Selection.Photo -> plan.overlays.getOrNull(picked.index)?.takeIf { state.time >= it.t && state.time < it.t + it.d }
+                        ?.let { outline(painter.photoRect(it, size.width.toInt(), size.height.toInt())) }
+                    else -> {}
                 }
                 // Outline the selected layer.
                 val sel = (state.selection as? Selection.Layer)?.let { s -> plan.layers.firstOrNull { it.id == s.id } }

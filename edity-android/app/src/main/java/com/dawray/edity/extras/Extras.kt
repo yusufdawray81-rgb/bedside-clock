@@ -106,34 +106,7 @@ class Extras(
         val smart = picker?.let { runCatching { it(words, most) }.getOrNull() }.orEmpty()
         val wanted = Clusters.plan(words, timeline.duration, plan.hook?.end ?: 0.0, pictureStyle.cluster, smart, most, timeline.segmentStarts)
         // Sharper than they're shown, so a full-size export stays crisp.
-        val w = (box.width * outW * 1.5).toInt()
-        val h = (box.height * outH * 1.5).toInt()
-        val api = StockPhotos(File(context.cacheDir, "photo-search"))
-        val used = mutableSetOf<String>()
-        var n = 0
-        return wanted.mapIndexedNotNull { i, c ->
-            report(0.88f + 0.06f * i / wanted.size, "Finding photos of \u201C${c.queries.first()}\u201D…")
-            val got = mutableListOf<FetchedPhoto>()
-            for (query in c.queries) {
-                if (got.size >= c.at.size) break
-                val found = runCatching { api.searchMany(query, 10, "portrait") }.getOrDefault(emptyList())
-                // The best few, in a different order each edit, so every video doesn't get the same three.
-                val order = found.take(6).shuffled(kotlin.random.Random(seed + i)) + found.drop(6)
-                for (photo in order) {
-                    if (got.size >= c.at.size) break
-                    if (!used.add(photo.url)) continue
-                    val file = "photo${++n}.jpg"
-                    val url = runCatching { api.download(photo, w, h, File(dir, file)) }.getOrNull() ?: continue
-                    // Prayer and faith: rooms, rugs and books, never people's faces.
-                    if (c.sacred && com.dawray.edity.render.FaceFinder.hasFace(File(dir, file))) {
-                        File(dir, file).delete()
-                        continue
-                    }
-                    got += FetchedPhoto(PhotoPick(c.word, query), url, file, photo.credit, photo.pageUrl)
-                }
-            }
-            if (got.isEmpty()) null else FetchedCluster(c, got)
-        }
+        return PhotoFinder(context).fetch(wanted, dir, (box.width * outW * 1.5).toInt(), (box.height * outH * 1.5).toInt(), seed) { p, line -> report(0.88f + 0.06f * p, line) }
     }
 
     private fun photos(
@@ -175,14 +148,16 @@ class Extras(
             h > w * 1.2 -> "portrait"
             else -> "squarish"
         }
-        val api = StockPhotos()
+        val finder = PhotoFinder(context)
+        val used = mutableSetOf<String>()
         return picks.mapIndexedNotNull { i, pick ->
             report(0.88f + 0.06f * i / picks.size, "Finding a photo of \u201C${pick.query}\u201D…")
             runCatching {
-                val photo = api.search(pick.query, orientation) ?: return@runCatching null
+                val photo = finder.one(pick.query, orientation, used) ?: return@runCatching null
+                used += photo.pageUrl
                 val file = "photo${i + 1}.jpg"
-                val url = api.download(photo, w, h, File(dir, file))
-                FetchedPhoto(pick, url, file, photo.credit, photo.pageUrl)
+                val saved = finder.save(photo, pick.query, dir, w, h, file)
+                FetchedPhoto(pick, saved.url, file, photo.credit, photo.pageUrl)
             }.getOrNull()
         }
     }
