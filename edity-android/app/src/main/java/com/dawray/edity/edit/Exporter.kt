@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.provider.MediaStore
 import androidx.annotation.OptIn
 import androidx.media3.common.Effect
@@ -27,6 +28,7 @@ import com.dawray.edity.data.ExportFps
 import com.dawray.edity.plan.EditPlan
 import com.dawray.edity.render.CleanupAudioProcessor
 import com.dawray.edity.render.GradeEffect
+import com.dawray.edity.render.JoinFade
 import com.dawray.edity.render.LooksPainter
 import com.dawray.edity.render.TransitionEffect
 import com.dawray.edity.render.looksEffect
@@ -35,6 +37,7 @@ import com.dawray.edity.render.VolumeAudioProcessor
 import com.dawray.edity.render.ZoomEffect
 import com.dawray.edity.render.captionEffect
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -66,7 +69,17 @@ class Exporter(private val context: Context) {
     suspend fun export(plan: EditPlan, dir: File?, fps: ExportFps = ExportFps.Fps60, onProgress: (Float) -> Unit): Uri {
         val out = File(context.cacheDir, "export-${System.currentTimeMillis()}.mp4")
         try {
-            render(plan, dir, fps, out, onProgress)
+            try {
+                render(plan, dir, fps, out, onProgress)
+            } catch (e: ExportException) {
+                // Android can take the video decoder away mid-export (another app, or low memory).
+                // One fresh start gets past that; a real problem fails again and is shown.
+                Log.w("Exporter", "Export stopped (${e.errorCodeName}), trying once more", e)
+                out.delete()
+                onProgress(0f)
+                delay(1000)
+                render(plan, dir, fps, out, onProgress)
+            }
             return withContext(Dispatchers.IO) { saveToGallery(out) }
         } finally {
             out.delete()
@@ -96,7 +109,7 @@ class Exporter(private val context: Context) {
             )
             val items = plan.segments.indices.map { i ->
                 EditedMediaItem.Builder(segmentItem(plan, i))
-                    .setEffects(Effects(audioEffects, videoEffects))
+                    .setEffects(Effects(listOf(JoinFade(plan.segments[i].out - plan.segments[i].`in`)) + audioEffects, videoEffects))
                     .build()
             }
             val speech = EditedMediaItemSequence(items)

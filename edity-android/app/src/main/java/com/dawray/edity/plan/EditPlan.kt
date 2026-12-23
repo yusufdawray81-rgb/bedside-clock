@@ -87,7 +87,7 @@ data class Word(
     val d: Double,
     val text: String,
     val emphasis: Boolean = false,
-    /** Null if kept; otherwise why it was cut: "filler" or "retake". */
+    /** Null if kept; otherwise why it was cut: "filler", "stumble", "retake" or "script". */
     val cut: String? = null,
 ) {
     val end: Double get() = t + d
@@ -143,12 +143,18 @@ data class CaptionLook(
     val lines: Int = 1,
     /** How a caption comes in: "pop", "none", "word" (one word at a time), "fade" or "slide". */
     val animation: String = "pop",
-    /** How the word being said stands out: "color", "box", "scale" or "none". */
+    /** How the word being said stands out: "color", "box", "scale", "none", or "fill" (karaoke: grey words turn white as they're said). */
     val highlight: String = "color",
     /** Box colour behind the word being said, when [highlight] is "box". */
     val activeBox: String? = null,
     /** Extra space between letters, as a fraction of the letter size. */
     val letterSpacing: Double = 0.0,
+    /** Colour of the words not said yet, when [highlight] is "fill". */
+    val dim: String = "#9A9A9A",
+    /** Break captions where a person would (after a stop, before "in the morning"), not every few words. */
+    val phrases: Boolean = false,
+    /** Keep full stops in captions. */
+    val keepStops: Boolean = false,
 )
 
 /** A transition into the shot that starts at [t] (output time). Kinds are in the preset library. */
@@ -163,8 +169,10 @@ data class Zoom(
     /** Point that stays still while zooming (the eyes), as frame fractions. */
     val cx: Double = 0.5,
     val cy: Double = 0.4,
-    /** "easeOutCubic" (smooth punch-in) or "cut" (instant, like a jump cut). */
+    /** "easeOutCubic" (smooth punch-in), "cut" (instant, like a jump cut) or "push" (creeps from [from] to [scale]). */
     val ease: String = "easeOutCubic",
+    /** Where a "push" starts. */
+    val from: Double = 1.0,
 )
 
 @Serializable
@@ -196,6 +204,10 @@ data class Overlay(
     val creditUrl: String = "",
     /** Fills the whole frame (a cut-away) instead of a framed card. */
     val full: Boolean = false,
+    /** Tilt in degrees, for photo cards in a cluster. */
+    val tilt: Double = 0.0,
+    /** "card" (white border, on its own) or "cluster" (borderless, several side by side). */
+    val look: String = "card",
 )
 
 @Serializable

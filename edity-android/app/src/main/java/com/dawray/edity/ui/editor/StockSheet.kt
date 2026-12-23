@@ -2,7 +2,6 @@ package com.dawray.edity.ui.editor
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,14 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,7 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.dawray.edity.extras.StockPhotos
-import com.dawray.edity.ui.components.rememberFileImage
+import com.dawray.edity.ui.components.*
 import com.dawray.edity.ui.theme.EdityColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -90,32 +83,20 @@ fun OverlaySheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = EdityColors.Surface,
-    ) {
+    EditySheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding().imePadding()) {
-            Text("Overlay", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(12.dp))
-            OutlinedButton(onClick = { onDismiss(); onFromPhone() }, modifier = Modifier.fillMaxWidth()) {
-                Text("A photo from my phone", color = EdityColors.Golden)
-            }
-            Spacer(Modifier.height(16.dp))
-            Text("Free stock photos", style = MaterialTheme.typography.titleMedium)
+            SheetTitle("Overlay")
+            QuietButton("Choose from my phone", onClick = { onDismiss(); onFromPhone() })
+            Text("Free stock photos", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
             Spacer(Modifier.height(8.dp))
             run {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it.take(60) },
-                    placeholder = { Text("Search, like \u201Ccoffee\u201D", color = EdityColors.Muted) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = EdityColors.Muted) },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { search() }),
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = EdityColors.Golden, unfocusedBorderColor = EdityColors.Line, cursorColor = EdityColors.Golden),
-                    modifier = Modifier.fillMaxWidth(),
+                Field(
+                    query,
+                    { query = it.take(60) },
+                    hint = "Search, like coffee",
+                    keyboard = KeyboardOptions(imeAction = ImeAction.Search),
+                    actions = KeyboardActions(onSearch = { search() }),
+                    trailing = { RoundButton(Icons.Rounded.Search, "Search", { search() }, enabled = query.isNotBlank(), filled = false, tint = EdityColors.Golden) },
                 )
                 Spacer(Modifier.height(12.dp))
                 when {
@@ -132,8 +113,7 @@ fun OverlaySheet(
                         items(results, key = { it.id }) { p ->
                             val image = rememberFileImage(File(thumbs, "${p.id}.jpg"))
                             Box(
-                                Modifier.aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(EdityColors.SurfaceHigh)
-                                    .clickable { onDismiss(); onStock(p, api) },
+                                Modifier.press { onDismiss(); onStock(p, api) }.aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(EdityColors.SurfaceHigh),
                             ) {
                                 image?.let { Image(it, contentDescription = "Photo by ${p.author}", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                             }
@@ -142,7 +122,7 @@ fun OverlaySheet(
                 }
                 if (results.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
-                    Text("Free photos from Openverse and Wikimedia Commons, no key needed. The author is credited on the photo's layer.", style = MaterialTheme.typography.labelMedium, color = EdityColors.Muted)
+                    Text("From Openverse and Wikimedia Commons. If one needs credit, it's on the photo's layer.", style = MaterialTheme.typography.bodySmall, color = EdityColors.Muted)
                 }
             }
         }

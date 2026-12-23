@@ -150,3 +150,11 @@ The owner asked to study Cobble (cobble.video, an iPhone AI editor) and bring ov
 - Pop-up words (text mid-video that isn't captions, title, ending or a watermark) and sound effects (bursts of high sound on cuts, zooms, pictures and pop-ups, sorted into whoosh / swipe / pop by length) are learned per moment type. Music is still not learned.
 - Speed ramps are not learned yet: the timeline has no speed per segment.
 - Before an AI edit, five quick questions (energy, how tight, pictures and pop-ups, caption size, title) nudge the learned style for that edit only; "Like my style" changes nothing.
+
+## My style, and cutting on the real sound (2026-12-23)
+- The owner showed one of Edity's edits next to the same clip edited the way they want it. "My style" (`style/MyStyle.kt`) is that second video measured frame by frame, plus their written rules. It's built in and the default. The other choices: copy one reference video, or mix them all. Each keeps its own file, so fixes don't leak between them.
+- Whisper can drop a repeated phrase without a trace. `plan/Speech.kt` finds the voice in the sound itself, `plan/Relisten.kt` listens again to any speech that has no words, and cuts land where the voice stops, not where whisper guessed.
+- Reference videos are read on every frame (`style/FrameWalk.kt`), not 3 a second, so quick cuts, photo groups and shot sizes are seen. Saved studies from before are redone.
+- Every cut changes the shot size with the eyes held in place (`look/Framing.kt`), which hides the jump cut.
+- No key store: the app has no keys, so the encrypted settings library is gone.
+- CI runs a real edit and export on an emulator (`ci/`), with a computer voice and drawn pictures. Never commit the owner's footage.

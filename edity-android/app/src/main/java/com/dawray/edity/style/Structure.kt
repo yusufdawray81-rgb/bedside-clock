@@ -71,7 +71,8 @@ object Structure {
             look = CaptionReader.look(best),
             y = round(StyleLearner.median(best.map { it.centerY })!!),
             from = round(best.minOf { it.time }),
-            to = round(best.maxOf { it.time } + 1.0),
+            to = round(best.maxOf { it.time } + 0.33),
+            lowercase = best.count { l -> l.content.none { it.isUpperCase() } } * 2 > best.size,
         )
     }
 
@@ -82,7 +83,7 @@ object Structure {
      * video that's mostly a speaker) and cards (a box that pops up beside the
      * face). Returns each with the frame index to label it from.
      */
-    fun pictures(thumbs: List<FloatArray>, faces: List<Box?>, step: Double): List<Pair<PictureEvent, Int>> {
+    fun pictures(thumbs: List<FloatArray>, faces: List<Box?>, step: Double, withCards: Boolean = true): List<Pair<PictureEvent, Int>> {
         val n = min(thumbs.size, faces.size)
         if (n < 3) return emptyList()
         val events = mutableListOf<Pair<PictureEvent, Int>>()
@@ -101,7 +102,7 @@ object Structure {
                 }
             }
         }
-        var i = 1
+        var i = if (withCards) 1 else n
         while (i < n) {
             val f0 = faces[i - 1]
             val f1 = faces[i]

@@ -12,40 +12,34 @@ every other editor.
 
 ## Colour
 
-| Token | Hex | Use |
-|---|---|---|
-| Background | `#0B0D12` | Every screen |
-| Surface | `#161A22` | Tracks, sheets, the tab bar |
-| Surface high | `#232935` | Selected tab, pressed rows |
-| Line | `#2E3542` | Dividers, empty track outlines |
-| Text | `#F4F1EA` | Titles and body |
-| Muted | `#8A93A3` | Labels, times, sizes |
-| **Gold** | `#F5B82E` | The one accent: the main action on a screen, what's selected, the playhead's grip, sound waves |
-| Danger | `#FF6B5E` | Delete only |
-| Orange | `#FF8A3D` | Edi's glow only |
+Dark with one gold accent. Values live in `ui/theme/Theme.kt` (`EdityColors`); use those, never a raw hex.
 
-No gradients except Edi's glow. No emoji doing a designer's job.
+- **Navy** (near black) is every screen, **Surface** a grouped card, **SurfaceHigh/SurfaceTop** what sits on it, **Sheet** a bottom sheet.
+- **Gold** is the main action, what's selected and the playhead. One gold button per screen.
+- **Danger** is for delete only. No gradients except Edi's glow. No emoji doing a designer's job.
 
-## Type, icons, spacing, corners
+## Type, spacing, corners
 
-- One font: Nunito (bundled). Weight and size make the hierarchy.
-- One icon set: Material Symbols Rounded.
-- Spacing: 4 / 8 / 16 / 24 / 32.
-- Corners: 12 dp for cards, tiles, tracks and sheets. Buttons are pills.
+- One font: Inter, with its display cut for titles. Large title on each tab, headline for groups, body, caption.
+- Spacing and springs come from `EditySpace` and `Motion`. Touch targets are at least 44 dp.
+
+## Parts
+
+Build screens from `ui/components/Kit.kt`: `LargeTitle`, `Group` + `GroupRow` (settings-style lists), `Segmented`,
+`Pill`, `EditySheet` + `SheetTitle`, `GoldBar`, `EditySlider`, `RoundButton`.
+Settings save as you change them; there is no Save button.
 
 ## Motion
 
-Springs that settle, never linear slides. Only things that change move.
-Numbers (time, export progress) count rather than jump.
+Things answer the finger at once (`Modifier.press`), then settle on a spring that can be interrupted. Haptic ticks on
+snaps and picks. Only things that change move. The system's "remove animations" setting is respected by the platform.
 
 ## Layout
 
-- Bottom tab bar (floating pill): Projects, AI editing, Normal editing.
-- Projects: 3-column grid of 9:16 covers, name, then "age · size" in muted.
-  The + button (gold, rounded square) sits bottom right.
-- Editor: top bar (close, project name, 1080p, Next), the 9:16 preview,
-  a control row (play, time, undo, redo), the timeline with a fixed playhead
-  in the middle, then the tool row along the bottom.
+- Floating glass tab bar: Projects, AI editing, Normal editing. Content scrolls under it.
+- Projects: 3-column grid of 9:16 covers. Delete is instant, with Undo.
+- Editor: top bar (back, name, Export), the preview as big as it can be, a control row, the timeline with clips on
+  top and layers and sounds below, then the tools. Edi sits over the preview.
 
 ## Voice
 

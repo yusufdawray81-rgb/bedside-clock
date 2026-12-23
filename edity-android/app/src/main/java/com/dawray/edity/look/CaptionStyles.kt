@@ -27,10 +27,16 @@ data class CaptionStyle(
     val lines: Int = 1,
     /** "pop", "none", "word", "fade" or "slide". */
     val animation: String = "pop",
-    /** "color", "box", "scale" or "none". */
+    /** "color", "box", "scale", "fill" (words turn from [dim] to [text] as they're said) or "none". */
     val highlight: String = "color",
     val activeBox: Int? = null,
     val letterSpacing: Float = 0f,
+    /** Colour of words not said yet, when [highlight] is "fill" (karaoke). */
+    val dim: Int = 0xFF9A9A9A.toInt(),
+    /** Break lines where a person would, rather than every few words. */
+    val phrases: Boolean = false,
+    /** Keep full stops. */
+    val keepStops: Boolean = false,
 )
 
 object CaptionStyles {
@@ -72,6 +78,9 @@ object CaptionStyles {
         highlight = look.highlight,
         activeBox = look.activeBox?.let { color(it, WHITE) },
         letterSpacing = look.letterSpacing.toFloat().coerceIn(-0.1f, 0.3f),
+        dim = color(look.dim, 0xFF9A9A9A.toInt()),
+        phrases = look.phrases,
+        keepStops = look.keepStops,
     )
 
     /** A preset's look in learned-look form, so a chosen preset can be remembered. */
@@ -93,6 +102,9 @@ object CaptionStyles {
         highlight = style.highlight,
         activeBox = style.activeBox?.let(::hex),
         letterSpacing = style.letterSpacing.toDouble(),
+        dim = hex(style.dim),
+        phrases = style.phrases,
+        keepStops = style.keepStops,
     )
 
     const val CUSTOM = "custom"

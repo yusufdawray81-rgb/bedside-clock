@@ -32,7 +32,7 @@ class OverlayPainter(
     private val layerPainter: LayerPainter = LayerPainter(context, dir),
 ) {
     private val captionStyle = CaptionStyles.of(plan.captions)
-    private val groups = if (plan.captions == null) emptyList() else Captions.groups(Timeline(plan).words(), captionStyle.maxWords, captionStyle.lines)
+    private val groups = if (plan.captions == null) emptyList() else Captions.forStyle(Timeline(plan).words(), captionStyle)
     private val captionsY = plan.captions?.y ?: 0.66
     private val captionFont: Typeface = layerPainter.typeface(captionStyle.font, captionStyle.weight)
     private val hook = plan.hook
@@ -51,13 +51,15 @@ class OverlayPainter(
     private val box = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GOLDEN }
     private val photoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = WHITE; style = Paint.Style.STROKE }
+    private val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BLACK }
     private val photos = mutableMapOf<String, Bitmap?>()
 
     private fun photo(file: String): Bitmap? = photos.getOrPut(file) {
         dir?.let { d -> File(d, file).takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.path) } }
     }
 
-    private fun activeOverlay(t: Double) = plan.overlays.firstOrNull { t >= it.t && t < it.t + it.d }
+    /** Every photo showing at [t]: groups have two or three at once. */
+    private fun activeOverlays(t: Double) = plan.overlays.filter { t >= it.t && t < it.t + it.d }
 
     /** Changes whenever what's drawn changes, so the export only redraws when it must. */
     fun stateKey(t: Double): Long {
@@ -66,18 +68,22 @@ class OverlayPainter(
         val active = g?.activeIndex(t) ?: -1
         val pop = if (g != null) (((t - g.start) / POP_TIME).coerceIn(0.0, 1.0) * 8).toInt() else 0
         val hookPop = if (hook != null && t >= hook.start && t < hook.end) (((t - hook.start) / POP_TIME).coerceIn(0.0, 1.0) * 8).toInt() + 1 else 0
-        val o = activeOverlay(t)
-        val photoStep = if (o == null) 0 else {
+        var photoStep = 0L
+        for (o in activeOverlays(t)) {
             val local = t - o.t
             val step = when {
-                local < PHOTO_POP -> (local / PHOTO_POP * 8).toInt()
-                local > o.d - PHOTO_POP -> 9 + ((local - (o.d - PHOTO_POP)) / PHOTO_POP * 8).toInt()
-                else -> 8
+                local < PHOTO_POP -> (local / PHOTO_POP * 12).toInt()
+                o.look != CLUSTER && local > o.d - PHOTO_POP -> 13 + ((local - (o.d - PHOTO_POP)) / PHOTO_POP * 12).toInt()
+                else -> 12
             }
-            (plan.overlays.indexOf(o) + 1) * 32 + step
+            photoStep = photoStep * 31 + (plan.overlays.indexOf(o) + 1) * 32 + step
         }
-        val layers = plan.layers.filter { t >= it.start && t < it.end }.map { it.id }.hashCode().toLong() and 0xFFFF
-        return (layers shl 48) or (photoStep.toLong() shl 40) or ((gIndex + 1L) shl 24) or ((active + 1L) shl 16) or (pop.toLong() shl 8) or hookPop.toLong()
+        // Mixed together rather than packed in bits, so long videos with many photos can't collide.
+        var key = 17L
+        fun mix(v: Long) { key = key * 1_000_003L + v }
+        plan.layers.forEachIndexed { i, l -> if (t >= l.start && t < l.end) mix(i + 1L) }
+        mix(-1); mix(photoStep); mix(gIndex.toLong()); mix(active.toLong()); mix(pop.toLong()); mix(hookPop.toLong())
+        return key
     }
 
     /** The topmost layer showing at time [t] under the point (px, py), allowing for its rotation. */
@@ -97,7 +103,7 @@ class OverlayPainter(
     fun layerBounds(layer: com.dawray.edity.plan.Layer, width: Int, height: Int): RectF = layerPainter.bounds(layer, width, height)
 
     fun draw(canvas: Canvas, t: Double, width: Int, height: Int) {
-        drawPhoto(canvas, t, width, height)
+        for (o in activeOverlays(t)) drawPhoto(canvas, o, t, width, height)
         for (layer in plan.layers) if (t >= layer.start && t < layer.end) layerPainter.draw(canvas, layer, width, height)
         drawHook(canvas, t, width, height)
         drawCaption(canvas, t, width, height)
@@ -157,7 +163,7 @@ class OverlayPainter(
             "slide" -> { dy = (1 - anim).toFloat() * textSize * 0.6f; alpha = anim.toFloat() }
         }
         // While a photo shows, captions move to the spot planned for it.
-        val cy = ((activeOverlay(t)?.captionY ?: captionsY) * height).toFloat() + dy
+        val cy = ((activeOverlays(t).firstNotNullOfOrNull { it.captionY } ?: captionsY) * height).toFloat() + dy
         val lineH = textSize * 1.12f
         val firstBaseline = cy - lineH * (rows.size - 1) / 2f + textSize * 0.35f
         val active = g.activeIndex(t)
@@ -210,7 +216,12 @@ class OverlayPainter(
             stroke.clearShadowLayer()
         }
         for (i in 0..shown) {
-            fill.color = if (i == active && style.highlight == "color") style.active else style.text
+            fill.color = when {
+                i == active && style.highlight == "color" -> style.active
+                // Karaoke: words wait in grey and turn white as they're said.
+                i > active && style.highlight == "fill" -> style.dim
+                else -> style.text
+            }
             fill.alpha = a
             if (!(style.outline && style.stroke > 0f)) shadowOn(fill)
             drawWord(canvas, texts[i], xs[i], ys[i], widths[i], wordScale(i), fill)
@@ -240,8 +251,7 @@ class OverlayPainter(
         return 1 + (c + 1) * p * p * p + c * p * p
     }
 
-    private fun drawPhoto(canvas: Canvas, t: Double, width: Int, height: Int) {
-        val o = activeOverlay(t) ?: return
+    private fun drawPhoto(canvas: Canvas, o: com.dawray.edity.plan.Overlay, t: Double, width: Int, height: Int) {
         val bmp = photo(o.file) ?: return
         val (x, y, w, h) = o.box
         val rect = RectF((x * width).toFloat(), (y * height).toFloat(), ((x + w) * width).toFloat(), ((y + h) * height).toFloat())
@@ -256,6 +266,24 @@ class OverlayPainter(
             // A cut-away: fills the frame, fades in and out quickly, no frame or border.
             photoPaint.alpha = (255 * amount).toInt().coerceIn(0, 255)
             canvas.drawBitmap(bmp, cropRect(bmp.width, bmp.height, rect.width() / rect.height()), rect, photoPaint)
+            return
+        }
+        if (o.look == CLUSTER) {
+            // One of a group: pops up with a little bounce, leans a bit, and leaves with the shot (no fade).
+            val p = (local / PHOTO_POP).coerceIn(0.0, 1.0)
+            val s = (0.72 + 0.28 * backOut(p)).toFloat()
+            val r = width * 0.022f
+            canvas.save()
+            canvas.rotate(o.tilt.toFloat(), rect.centerX(), rect.centerY())
+            canvas.scale(s, s, rect.centerX(), rect.centerY())
+            photoPaint.alpha = (255 * (p * 3).coerceAtMost(1.0)).toInt()
+            shade.setShadowLayer(width * 0.018f, 0f, width * 0.006f, android.graphics.Color.argb((photoPaint.alpha * 0.45f).toInt(), 0, 0, 0))
+            shade.alpha = photoPaint.alpha
+            canvas.drawRoundRect(rect, r, r, shade)
+            val clip = Path().apply { addRoundRect(rect, r, r, Path.Direction.CW) }
+            canvas.clipPath(clip)
+            canvas.drawBitmap(bmp, cropRect(bmp.width, bmp.height, rect.width() / rect.height()), rect, photoPaint)
+            canvas.restore()
             return
         }
         val scale = (0.8 + 0.2 * amount).toFloat()
@@ -293,12 +321,18 @@ class OverlayPainter(
         val h = hook ?: return
         if (t < h.start || t >= h.end) return
         val style = hookStyle
-        val maxWidth = width * 0.74f - width * 0.08f
+        // Without a box behind it, a title can use nearly the full width (the owner's runs from 8% to 92%).
+        val maxWidth = if (style != null && style.box == null) width * 0.86f else width * 0.66f
         fill.typeface = hookFont
         stroke.typeface = hookFont
         fill.textSize = width * (style?.size ?: 0.062f)
         val text = if (style?.uppercase == true) h.text.uppercase() else h.text
-        val lines = wrap(text, maxWidth)
+        // A one-line title shrinks a little before it breaks onto a second line.
+        if (style?.lines == 1) {
+            val w = fill.measureText(text)
+            if (w > maxWidth) fill.textSize *= maxOf(maxWidth / w * 0.99f, 0.72f)
+        }
+        val lines = balanced(text, maxWidth)
         val lineH = fill.textSize * 1.2f
         val padX = width * 0.04f
         val padY = width * 0.025f
@@ -308,7 +342,7 @@ class OverlayPainter(
         val top = (h.top * height).toFloat()
         val left = (width - boxW) / 2f
         val pop = Zooms.easeOutCubic((t - h.start) / POP_TIME)
-        val scale = (0.8 + 0.2 * pop).toFloat()
+        val scale = if (style?.animation == "none") 1f else (0.8 + 0.2 * pop).toFloat()
         canvas.save()
         canvas.scale(scale, scale, width / 2f, top + boxH / 2)
         // Learned look: its own box (or none). Default: white on a dark box, no yellow.
@@ -327,13 +361,23 @@ class OverlayPainter(
             val x = (width - lw) / 2f
             val y = top + padY + lineH * (i + 1) - lineH * 0.25f
             if (style != null && style.outline && style.stroke > 0f && style.box == null) canvas.drawText(line, x, y, stroke)
-            else if (boxColor == null) fill.setShadowLayer(fill.textSize * 0.12f, 0f, fill.textSize * 0.05f, 0x99000000.toInt())
+            else if (boxColor == null) fill.setShadowLayer(fill.textSize * 0.14f, 0f, fill.textSize * 0.04f, 0xB3000000.toInt())
             canvas.drawText(line, x, y, fill)
             fill.clearShadowLayer()
         }
         fill.typeface = typeface
         stroke.typeface = typeface
         canvas.restore()
+    }
+
+    /** Two lines of about the same length, so a title never leaves one word alone underneath. */
+    private fun balanced(text: String, maxWidth: Float): List<String> {
+        val lines = wrap(text, maxWidth)
+        if (lines.size != 2) return lines
+        val words = text.split(" ")
+        return (1 until words.size)
+            .map { listOf(words.take(it).joinToString(" "), words.drop(it).joinToString(" ")) }
+            .minBy { pair -> pair.maxOf { fill.measureText(it) } }
     }
 
     private fun wrap(text: String, maxWidth: Float): List<String> {
@@ -360,6 +404,7 @@ class OverlayPainter(
     companion object {
         const val POP_TIME = 0.15
         const val PHOTO_POP = 0.15
+        const val CLUSTER = "cluster"
         const val WHITE = 0xFFFFFFFF.toInt()
         const val BLACK = 0xFF000000.toInt()
         const val GOLDEN = 0xFFF5B82E.toInt()

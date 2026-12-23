@@ -26,3 +26,35 @@ jobs:
         run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
       - name: Compile the app
         run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+  # A real edit and export on an Android emulator, with made-up clips.
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: edity-android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Let the emulator use the processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Make the test clips
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq ffmpeg flite > /dev/null
+          mkdir -p "$RUNNER_TEMP/clips" && bash ci/fixtures.sh "$RUNNER_TEMP/clips"
+      - run: chmod +x gradlew && ./gradlew assembleDebug assembleDebugAndroidTest -Pabi=x86_64 --no-daemon --stacktrace
+      - name: Edit and export on the emulator
+        run: FIXTURES="$RUNNER_TEMP/clips" bash ci/emulator.sh "$RUNNER_TEMP/phone"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edity-phone-test
+          path: ${{ runner.temp }}/phone

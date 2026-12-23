@@ -55,9 +55,8 @@ object LookBuilder {
 
         val timeline = Timeline(withEmphasis)
         val words = timeline.words()
-        val hookText = aiHook?.let { HookText.tidy(it) } ?: HookText.fallback(words)
-        val hook = hookText?.let {
-            Hook(it, start = 0.0, end = minOf(3.0, timeline.duration), top = placement.hookTop, source = if (aiHook != null && HookText.tidy(aiHook) != null) "edi" else "transcript")
+        val hook = TitleWriter.write(words, aiHook, lowercase = false)?.let { (text, source) ->
+            Hook(text, start = 0.0, end = minOf(3.0, timeline.duration), top = placement.hookTop, source = source)
         }
         val zooms = Zooms.plan(
             words = words,

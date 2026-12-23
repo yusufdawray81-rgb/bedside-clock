@@ -16,6 +16,8 @@ data class TextBlock(
     /** Seconds from the start of the video when it shows up and goes. */
     val from: Double,
     val to: Double,
+    /** Written in all small letters. */
+    val lowercase: Boolean = false,
 )
 
 /** A picture shown in a reference video: a cut-away that fills the frame, or a card over the speaker. */
@@ -63,6 +65,12 @@ data class RefStats(
     val heard: Boolean = false,
     /** Film looks seen all through it (preset library ids: "vignette", "letterbox"). */
     val looks: List<String> = emptyList(),
+    /** How close each shot is (1.0 is the widest the video gets), or null if there's no face to tell by. */
+    val framing: List<Double>? = null,
+    /** The longest silence it leaves between words, or null if it never goes quiet. */
+    val pause: Double? = null,
+    /** Photos shown side by side when a group is complete. */
+    val cluster: Int = 1,
 )
 
 /** How cuts go from shot to shot: share of cuts for each transition kind (the rest are plain cuts). */
@@ -106,6 +114,8 @@ data class PictureStyle(
     val inIntro: Boolean = false,
     /** The kinds of pictures used most. */
     val labels: List<String> = emptyList(),
+    /** Photos shown together, side by side: 1 for single cards, 2 or 3 for groups that build up. */
+    val cluster: Int = 1,
 )
 
 /** A title at the start or a line at the end, as the owner's videos use it. */
@@ -117,6 +127,10 @@ data class TextStyle(
     val seconds: Double,
     /** The words, for an ending like "Follow for more". Empty for titles (written per video). */
     val text: String = "",
+    /** Titles in all small letters. */
+    val lowercase: Boolean = false,
+    /** The title stays exactly as long as the opening sentence, instead of [seconds]. */
+    val withHook: Boolean = false,
 )
 
 /**
@@ -162,8 +176,14 @@ data class StyleProfile(
     val fixes: Int = 0,
     /** The latest things the owner changed, newest last (shown to the on-device model). */
     val notes: List<String> = emptyList(),
+    /** Shot by shot framing (wide, closer, wide); null uses punch-ins on stressed words. */
+    val framing: com.dawray.edity.look.FramingStyle? = null,
+    /** Longest silence left between words, in seconds; null works it out from the pace. */
+    val pause: Double? = null,
+    /** Edity's built-in copy of the owner's look ([MyStyle]), not measured from reference videos. */
+    val builtIn: Boolean = false,
 ) {
-    val learned: Boolean get() = references > 0 || fixes > 0
+    val learned: Boolean get() = builtIn || references > 0 || fixes > 0
 
     /** "fast", "steady" or "calm", from how often the cuts come. */
     val pace: String
@@ -175,7 +195,7 @@ data class StyleProfile(
 
     /** Longest pause kept inside a sentence: fast styles cut tighter. */
     val maxSilence: Double
-        get() = when (pace) {
+        get() = pause ?: when (pace) {
             "fast" -> 0.25
             "calm" -> 0.6
             else -> 0.4
@@ -198,7 +218,7 @@ data class StyleProfile(
     companion object {
         const val ID = "mine"
         /** Bump when the measurements change, so reference videos are studied again. */
-        const val STATS_VERSION = 3
+        const val STATS_VERSION = 5
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
         fun fromJson(text: String): StyleProfile = json.decodeFromString(serializer(), text)
         fun statsFromJson(text: String): RefStats = json.decodeFromString(RefStats.serializer(), text)

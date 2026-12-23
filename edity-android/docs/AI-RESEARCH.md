@@ -36,3 +36,10 @@ The top 3 moments that don't overlap are each cut, captioned, zoomed and given p
 - Riverside, "Best AI video editor": https://riverside.com/blog/best-ai-video-editor
 - Metricool, "AI Video Editor Trends in 2026": https://metricool.com/ai-video-editor-trends/
 - Opus Clip, "The Anatomy of a Viral TikTok in 2026": https://www.opus.pro/blog/anatomy-of-a-viral-tiktok-2026
+
+## Update, 2026-12-23: why AI edits feel wrong
+
+- **Timeline-Bench** (https://arxiv.org/abs/2609.35143): on 56 real jobs the best agent finishes 26.8%, the average 14.0%. Most failures are quality only: agents check for defects, not craft. They change shots 0.72x as often as people and hold still shots 1.5x longer. So Edity's default is one person's measured style, not general advice.
+- **Cut on sound, not on transcripts** (https://github.com/vargHQ/skills, https://github.com/ThomasPraun/frameshell ADR 0003): transcripts miss pauses and place word edges off by enough to clip speech.
+- **Learning one person's taste** (PRELUDE, https://arxiv.org/abs/2404.15269): infer preferences from their corrections to your drafts. Edity compares its edit with the exported one.
+- The usual pacing numbers are practice, not proof; none we found was tested on viewers.

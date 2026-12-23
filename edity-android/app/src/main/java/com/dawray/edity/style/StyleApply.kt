@@ -14,22 +14,41 @@ import kotlin.math.roundToInt
  * each part, the closing line and the colour. Pictures are placed in Extras.
  */
 object StyleApply {
-    fun apply(plan: EditPlan, profile: StyleProfile, eyes: Pair<Double, Double>?): EditPlan {
+    fun apply(
+        plan: EditPlan,
+        profile: StyleProfile,
+        eyes: Pair<Double, Double>?,
+        /** The face in the finished frame, so captions and title never land on it. */
+        face: com.dawray.edity.look.Box? = null,
+    ): EditPlan {
         val timeline = Timeline(plan)
         val duration = timeline.duration
 
         // Opening: the learned title look, or no title if the owner's videos don't use one.
         val hook = profile.title?.let { t ->
-            plan.hook?.copy(
-                look = t.look,
-                end = minOf(t.seconds, duration),
-                top = (t.y - 0.05).coerceIn(0.08, 0.8),
-            )
+            plan.hook?.let { h ->
+                h.copy(
+                    text = if (t.lowercase) h.text.lowercase() else h.text,
+                    look = t.look,
+                    end = if (t.withHook) com.dawray.edity.look.TitleWriter.hookEnd(timeline.words(), duration) else minOf(t.seconds, duration),
+                    // [y] is the middle of the text; the painter wants the top of its line.
+                    top = titleTop(t, face),
+                )
+            }
         }
 
         // Cut pace part by part: punch-ins as learned, plus jump-zoom cuts where the clip runs long.
-        val zooms = if (profile.zoomsPerMinute < 0.5) emptyList() else plan.zooms
-        val cutZooms = Structure.zoomCuts(
+        val framing = profile.framing
+        val zooms = if (framing != null || profile.zoomsPerMinute < 0.5) emptyList() else plan.zooms
+        val cutZooms = if (framing != null) {
+            // Shot by shot, like the owner's edit: each cut lands on a new size with the eyes held still.
+            // No face to hold on to (a voiceover): leave the picture alone.
+            if (eyes == null) emptyList() else com.dawray.edity.look.Framing.plan(
+                framing, timeline.segmentStarts.drop(1),
+                CaptionGroups.phrases(timeline.words()).map { it.start },
+                duration, hook?.end ?: 0.0, eyes,
+            )
+        } else Structure.zoomCuts(
             words = timeline.words(),
             realCuts = timeline.segmentStarts.drop(1),
             duration = duration,
@@ -65,7 +84,7 @@ object StyleApply {
         val transitions = transitions(timeline.segmentStarts.drop(1), profile.transitions)
 
         return plan.copy(
-            captions = Captions(look = profile.caption, y = profile.captionY.coerceIn(0.15, 0.88)),
+            captions = Captions(look = profile.caption, y = captionY(profile.captionY, face, plan.captions?.y, framing?.scales?.max() ?: 1.0, eyes)),
             hook = hook,
             zooms = (zooms + cutZooms).sortedBy { it.t },
             layers = plan.layers + popups + listOfNotNull(ending),
@@ -73,6 +92,29 @@ object StyleApply {
             transitions = transitions,
             looks = (plan.looks + profile.looks).distinct(),
         )
+    }
+
+    /**
+     * The style's caption line, unless the face is there in this video (even
+     * punched in): then just below the chin, or wherever Edity found room.
+     */
+    fun captionY(want: Double, face: com.dawray.edity.look.Box?, spare: Double?, zoom: Double = 1.0, eyes: Pair<Double, Double>? = null): Double {
+        val y = want.coerceIn(0.15, 0.85)
+        if (face == null) return y
+        val chin = (eyes?.second ?: face.top).let { e -> e + (face.bottom - e) * zoom }
+        val top = (eyes?.second ?: face.top).let { e -> e + (face.top - e) * zoom }
+        return when {
+            y - 0.03 > chin || y + 0.03 < top -> y
+            chin + 0.05 <= 0.82 -> round(chin + 0.05)
+            else -> spare ?: y
+        }
+    }
+
+    /** Above the head where the style puts it; higher if the hair is there, never outside the safe zone. */
+    private fun titleTop(t: TextStyle, face: com.dawray.edity.look.Box?): Double {
+        val half = t.look.size * 0.6 * 9 / 16 + 0.014
+        val y = if (face != null && face.top in t.y - half..t.y + half + 0.02) minOf(t.y, face.top - half - 0.01) else t.y
+        return (y - half).coerceIn(0.07, 0.8)
     }
 
     /**

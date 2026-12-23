@@ -48,6 +48,16 @@ class AppPrefs(private val store: KeyValueStore) {
         get() = store.getString(KEY_ONBOARDED) == "1"
         set(value) = store.putString(KEY_ONBOARDED, if (value) "1" else "0")
 
+    /** Whose look AI edits get: "house" (My style), "mix" (all reference videos) or "ref:<file>" (copy one video). */
+    var styleSource: String
+        get() = store.getString(KEY_SOURCE)?.takeIf { it == STYLE_MIX || it.startsWith(STYLE_REF) } ?: STYLE_HOUSE
+        set(value) = store.putString(KEY_SOURCE, value)
+
+    /** Names and words to spell the owner's way in captions, one per line or comma ("Dawud", or "dawood=Dawud"). */
+    var spellings: List<String>
+        get() = store.getString(KEY_WORDS).orEmpty().split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+        set(value) = store.putString(KEY_WORDS, value.joinToString("\n"))
+
     var speechQuality: SpeechQuality
         get() = SpeechQuality.entries.firstOrNull { it.name == store.getString(KEY_SPEECH) } ?: SpeechQuality.Best
         set(value) = store.putString(KEY_SPEECH, value.name)
@@ -56,13 +66,18 @@ class AppPrefs(private val store: KeyValueStore) {
         get() = ProjectSort.entries.firstOrNull { it.name == store.getString(KEY_SORT) } ?: ProjectSort.Edited
         set(value) = store.putString(KEY_SORT, value.name)
 
-    private companion object {
-        const val KEY_ONBOARDED = "onboarded"
-        const val KEY_SORT = "project_sort"
-        const val KEY_STYLE = "default_style"
-        const val KEY_MUSIC = "music_folder"
-        const val KEY_FPS = "export_fps"
-        const val KEY_SPEECH = "speech_quality"
+    companion object {
+        const val STYLE_HOUSE = "house"
+        const val STYLE_MIX = "mix"
+        const val STYLE_REF = "ref:"
+        private const val KEY_SOURCE = "style_source"
+        private const val KEY_WORDS = "spellings"
+        private const val KEY_ONBOARDED = "onboarded"
+        private const val KEY_SORT = "project_sort"
+        private const val KEY_STYLE = "default_style"
+        private const val KEY_MUSIC = "music_folder"
+        private const val KEY_FPS = "export_fps"
+        private const val KEY_SPEECH = "speech_quality"
     }
 }
 

@@ -32,6 +32,22 @@ class CaptionReaderTest {
         assertNull(CaptionReader.summarise(listOf(line(1, 0.7), line(2, 0.7)), framesRead = 30))
     }
 
+    @Test fun phrasesThatStayUpAreCaptionsButALogoIsNot() {
+        val said = listOf("three words here", "one more hour", "read a book", "before you sleep", "go for walks")
+        val lines = (0 until 20).flatMap { i ->
+            listOf(line(i, 0.745, null).copy(content = said[i / 4]), line(i, 0.1, null).copy(content = "@name"))
+        }
+        assertEquals(0.745, CaptionReader.summarise(lines, framesRead = 20)!!.second, 1e-6)
+        assertNull(CaptionReader.summarise(lines.filter { it.content == "@name" }, framesRead = 20))
+    }
+
+    @Test fun aPlainWallIsNotACaptionBox() {
+        val wall = IntArray(60) { 0xFF907050.toInt() }
+        val mixed = IntArray(60) { if (it % 3 == 0) 0xFF907050.toInt() else 0xFF203040.toInt() }
+        assertNull(CaptionReader.box(wall, wall))
+        assertEquals(0xFF907050.toInt(), CaptionReader.box(wall, mixed))
+    }
+
     @Test fun readsWhiteWordWithBlackOutline() {
         val pixels = IntArray(100) { i -> when { i < 40 -> white; i < 55 -> black; else -> sky } }
         val ink = CaptionReader.word(pixels, sky)

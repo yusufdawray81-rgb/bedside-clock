@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,20 +31,9 @@ import androidx.compose.material.icons.automirrored.rounded.FormatAlignRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.FormatAlignCenter
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -69,8 +59,7 @@ import com.dawray.edity.plan.Layer
 import com.dawray.edity.presets.PresetLibrary
 import com.dawray.edity.render.LayerColors
 import com.dawray.edity.render.LayerFonts
-import com.dawray.edity.ui.components.Edi
-import com.dawray.edity.ui.components.GoldenButton
+import com.dawray.edity.ui.components.*
 import com.dawray.edity.ui.theme.EdityColors
 
 private fun hex(c: String) = Color(android.graphics.Color.parseColor(c))
@@ -85,46 +74,6 @@ fun fontFamilyFor(id: String): FontFamily? = when (id) {
     else -> com.dawray.edity.render.fontRes(id)?.let { FontFamily(Font(it)) }
 }
 
-@Composable
-private fun Chip(label: String, selected: Boolean, onClick: () -> Unit, fontFamily: FontFamily? = null) {
-    Box(
-        Modifier
-            .clip(CircleShape)
-            .background(if (selected) EdityColors.Golden else EdityColors.SurfaceHigh)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium.let { if (fontFamily != null) it.copy(fontFamily = fontFamily) else it },
-            color = if (selected) EdityColors.Navy else EdityColors.Cream,
-        )
-    }
-}
-
-@Composable
-private fun SheetTitle(title: String, onDone: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-        if (onDone != null) TextButton(onClick = onDone) { Text("Done", color = EdityColors.Golden, style = MaterialTheme.typography.labelLarge) }
-    }
-}
-
-@Composable
-private fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = EdityColors.Muted, modifier = Modifier.width(84.dp))
-        Slider(
-            value = value,
-            onValueChange = onChange,
-            valueRange = range,
-            colors = SliderDefaults.colors(thumbColor = EdityColors.Golden, activeTrackColor = EdityColors.Golden, inactiveTrackColor = EdityColors.Line),
-            modifier = Modifier.weight(1f),
-        )
-        Text("${(value * 100).toInt()}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(40.dp))
-    }
-}
-
 // ---------------- Text ----------------
 
 /** Writing and styling text: the words, font, colour, background and alignment. */
@@ -134,54 +83,35 @@ fun TextSheet(initial: Layer, onCancel: () -> Unit, onDone: (Layer) -> Unit) {
     var layer by remember { mutableStateOf(initial) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    ModalBottomSheet(
-        onDismissRequest = onCancel,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = EdityColors.Surface,
-    ) {
+    EditySheet(onDismissRequest = onCancel) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding().imePadding()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onCancel) { Text("Cancel", color = EdityColors.Muted) }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { if (layer.text.isNotBlank()) onDone(layer) else onCancel() }) {
-                    Text("Done", color = EdityColors.Golden, style = MaterialTheme.typography.labelLarge)
-                }
-            }
-            OutlinedTextField(
-                value = layer.text,
-                onValueChange = { layer = layer.copy(text = it.take(200)) },
-                placeholder = { Text("Type something") },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp).focusRequester(focus),
-                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = EdityColors.Golden, cursorColor = EdityColors.Golden),
-            )
-            Spacer(Modifier.height(12.dp))
-            Text("Font", style = MaterialTheme.typography.labelMedium, color = EdityColors.Muted)
-            Spacer(Modifier.height(6.dp))
+            SheetTitle(if (initial.text.isBlank()) "Add text" else "Edit text") { if (layer.text.isNotBlank()) onDone(layer) else onCancel() }
+            Field(layer.text, { layer = layer.copy(text = it.take(200)) }, hint = "Type something", singleLine = false, minLines = 2, focus = focus)
+            Text("Font", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 18.dp, bottom = 10.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LayerFonts.forEach { (id, name) ->
-                    Chip(name, layer.font == id, { layer = layer.copy(font = id) }, fontFamilyFor(id))
+                    Pill(name, layer.font == id, { layer = layer.copy(font = id) }, fontFamily = fontFamilyFor(id))
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            Text("Colour", style = MaterialTheme.typography.labelMedium, color = EdityColors.Muted)
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Colour", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 18.dp, bottom = 10.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 LayerColors.forEach { c ->
                     Box(
                         Modifier
-                            .size(30.dp)
+                            .press(scale = 0.88f) { layer = layer.copy(color = c) }
+                            .size(40.dp)
+                            .border(2.5.dp, if (layer.color == c) EdityColors.Golden else Color.Transparent, CircleShape)
+                            .padding(5.dp)
                             .clip(CircleShape)
-                            .background(hex(c))
-                            .border(if (layer.color == c) 3.dp else 1.dp, if (layer.color == c) EdityColors.Golden else EdityColors.Line, CircleShape)
-                            .clickable { layer = layer.copy(color = c) },
+                            .background(hex(c)),
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(18.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("shadow" to "Shadow", "box" to "Box", "outline" to "Outline", "none" to "Plain").forEach { (id, name) ->
-                        Chip(name, layer.bg == id, { layer = layer.copy(bg = id) })
+                        Pill(name, layer.bg == id, { layer = layer.copy(bg = id) })
                     }
                 }
                 val alignIcon = when (layer.align) {
@@ -189,9 +119,9 @@ fun TextSheet(initial: Layer, onCancel: () -> Unit, onDone: (Layer) -> Unit) {
                     "right" -> Icons.AutoMirrored.Rounded.FormatAlignRight
                     else -> Icons.Rounded.FormatAlignCenter
                 }
-                IconButton(onClick = {
+                RoundButton(alignIcon, "Align ${layer.align}", {
                     layer = layer.copy(align = when (layer.align) { "center" -> "left"; "left" -> "right"; else -> "center" })
-                }) { Icon(alignIcon, contentDescription = "Align", tint = EdityColors.Cream) }
+                }, Modifier.padding(start = 8.dp))
             }
         }
     }
@@ -207,15 +137,15 @@ private val Stickers = listOf(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun StickerSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = EdityColors.Surface) {
+    EditySheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             SheetTitle("Stickers")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Tiles(6) { w ->
                 Stickers.forEach { e ->
                     Box(
-                        Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)).background(EdityColors.SurfaceHigh).clickable { onPick(e) },
+                        Modifier.press(scale = 0.88f) { onPick(e) }.size(w).clip(RoundedCornerShape(16.dp)).background(EdityColors.SurfaceHigh),
                         contentAlignment = Alignment.Center,
-                    ) { Text(e, fontSize = 28.sp) }
+                    ) { Text(e, fontSize = 30.sp) }
                 }
             }
         }
@@ -227,28 +157,24 @@ fun StickerSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SfxSheet(onDismiss: () -> Unit, onPreview: (String) -> Unit, onAdd: (String, String) -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = EdityColors.Surface) {
+    EditySheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
-            SheetTitle("Sound FX")
-            Text("Built into Edity: free, offline, no credit needed. Added at the playhead.", style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted)
-            Spacer(Modifier.height(8.dp))
+            SheetTitle("Sound FX", "Tap to hear one. Add puts it at the playhead.")
             Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
                 PresetLibrary.sfxGroups.forEach { group ->
-                    Text(group, style = MaterialTheme.typography.labelMedium, color = EdityColors.Golden, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
+                    Text(group, style = MaterialTheme.typography.titleSmall, color = EdityColors.Muted, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
                     PresetLibrary.sfx.filter { it.group == group }.forEach { fx ->
                         Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPreview(fx.id) }.padding(vertical = 2.dp),
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPreview(fx.id) }.padding(vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            IconButton(onClick = { onPreview(fx.id) }) { Icon(Icons.Rounded.PlayArrow, contentDescription = "Play ${fx.name}", tint = EdityColors.Cream) }
+                            RoundButton(Icons.Rounded.PlayArrow, "Play ${fx.name}", { onPreview(fx.id) })
+                            Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(fx.name, style = MaterialTheme.typography.titleMedium)
                                 Text("For ${fx.use}", style = MaterialTheme.typography.labelMedium, color = EdityColors.Muted)
                             }
-                            TextButton(onClick = { onAdd(fx.id, fx.name) }) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, tint = EdityColors.Golden)
-                                Text("Add", color = EdityColors.Golden)
-                            }
+                            TextAction("Add", { onAdd(fx.id, fx.name) })
                         }
                     }
                 }
@@ -264,17 +190,14 @@ fun SfxSheet(onDismiss: () -> Unit, onPreview: (String) -> Unit, onAdd: (String,
 fun AdjustSheet(initial: Grade, onChange: (Grade) -> Unit, onDone: (Grade) -> Unit) {
     var g by remember { mutableStateOf(initial) }
     fun set(next: Grade) { g = next; onChange(next) }
-    ModalBottomSheet(onDismissRequest = { onDone(g) }, containerColor = EdityColors.Surface) {
+    EditySheet(onDismissRequest = { onDone(g) }) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
-            SheetTitle("Adjust") { onDone(g) }
+            SheetTitle("Adjust", "Changes the whole video.") { onDone(g) }
             LabeledSlider("Brightness", g.brightness.toFloat(), -1f..1f) { set(g.copy(brightness = it.toDouble())) }
             LabeledSlider("Contrast", g.contrast.toFloat(), -1f..1f) { set(g.copy(contrast = it.toDouble())) }
             LabeledSlider("Saturation", g.saturation.toFloat(), -1f..1f) { set(g.copy(saturation = it.toDouble())) }
             LabeledSlider("Warmth", g.warmth.toFloat(), -1f..1f) { set(g.copy(warmth = it.toDouble())) }
-            TextButton(onClick = { set(g.copy(brightness = 0.0, contrast = 0.0, saturation = 0.0, warmth = 0.0)) }) {
-                Text("Reset", color = EdityColors.Muted)
-            }
-            Text("Applies to the whole video.", style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted)
+            TextAction("Reset", { set(g.copy(brightness = 0.0, contrast = 0.0, saturation = 0.0, warmth = 0.0)) }, Modifier.offset(x = (-10).dp), color = EdityColors.Muted)
         }
     }
 }
@@ -284,24 +207,24 @@ fun AdjustSheet(initial: Grade, onChange: (Grade) -> Unit, onDone: (Grade) -> Un
 fun FilterSheet(initial: Grade, onChange: (Grade) -> Unit, onDone: (Grade) -> Unit) {
     var g by remember { mutableStateOf(initial) }
     fun set(next: Grade) { g = next; onChange(next) }
-    ModalBottomSheet(onDismissRequest = { onDone(g) }, containerColor = EdityColors.Surface) {
+    EditySheet(onDismissRequest = { onDone(g) }) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             SheetTitle("Filters") { onDone(g) }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ColorGrade.filters.forEach { f ->
                     val swatch = ColorGrade.apply(Grade(filter = f.id), 0.85, 0.6, 0.45)
                     Column(
-                        Modifier.clip(RoundedCornerShape(12.dp)).clickable { set(g.copy(filter = f.id)) }.padding(4.dp),
+                        Modifier.press { set(g.copy(filter = f.id)) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(
                             Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .size(68.dp)
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(Color(swatch[0].toFloat(), swatch[1].toFloat(), swatch[2].toFloat()))
-                                .border(if (g.filter == f.id) 3.dp else 0.dp, EdityColors.Golden, RoundedCornerShape(12.dp)),
+                                .border(2.5.dp, if (g.filter == f.id) EdityColors.Golden else Color.Transparent, RoundedCornerShape(16.dp)),
                         )
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(6.dp))
                         Text(f.name, style = MaterialTheme.typography.labelMedium, color = if (g.filter == f.id) EdityColors.Golden else EdityColors.Muted)
                     }
                 }
@@ -327,61 +250,42 @@ fun CaptionsSheet(
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val groups = remember(plan.words, plan.segments, plan.captions) { Captions.groups(Timeline(plan).words(), CaptionStyles.of(plan.captions).maxWords, CaptionStyles.of(plan.captions).lines) }
+    val groups = remember(plan.words, plan.segments, plan.captions) { Captions.forStyle(Timeline(plan).words(), CaptionStyles.of(plan.captions)) }
     var editing by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var y by remember { mutableStateOf(plan.captions?.y ?: 0.66) }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = EdityColors.Surface,
-    ) {
+    EditySheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
-            SheetTitle("Captions", onDismiss)
+            SheetTitle("Captions", onDone = onDismiss)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (plan.captions?.look != null && PresetLibrary.caption(plan.captions?.preset ?: "")?.look != plan.captions?.look) Chip("Mine", true, {})
-                CaptionStyles.all.forEach { s -> Chip(s.name, plan.captions?.look == null && plan.captions?.preset == s.id, { onStyle(s.id) }) }
+                if (plan.captions?.look != null && PresetLibrary.captions.none { it.look == plan.captions?.look }) Pill("This video's", true, {})
                 // Library styles carry a full look, so they show as picked when the look still matches.
                 PresetLibrary.captions.forEach { p ->
-                    Chip(p.name, plan.captions?.preset == p.id && plan.captions?.look == p.look, { onStyle(p.id) }, fontFamilyFor(p.look.font))
+                    Pill(p.name, plan.captions?.look == p.look, { onStyle(p.id) }, fontFamily = fontFamilyFor(p.look.font))
                 }
+                CaptionStyles.all.forEach { s -> Pill(s.name, plan.captions?.look == null && plan.captions?.preset == s.id, { onStyle(s.id) }) }
             }
             Spacer(Modifier.height(8.dp))
             LabeledSlider("Position", y.toFloat(), 0.15f..0.9f) { y = it.toDouble() }
             LaunchedEffect(y) { if (y != plan.captions?.y) onPosition(y) }
             Spacer(Modifier.height(8.dp))
-            Text("Tap a word to fix it", style = MaterialTheme.typography.labelMedium, color = EdityColors.Muted)
+            Text("Tap a word to fix it", style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(8.dp))
             Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     groups.flatMap { it.words }.forEach { w ->
                         Box(
-                            Modifier.clip(RoundedCornerShape(8.dp)).background(EdityColors.SurfaceHigh).clickable { editing = w.index to w.text }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            Modifier.clip(RoundedCornerShape(10.dp)).background(EdityColors.SurfaceHigh).clickable { editing = w.index to w.text }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
                         ) { Text(w.text, style = MaterialTheme.typography.bodyMedium) }
                     }
                 }
             }
             Spacer(Modifier.height(12.dp))
-            TextButton(onClick = onRemove) { Text("Turn captions off", color = EdityColors.Danger) }
+            TextAction("Turn captions off", onRemove, Modifier.offset(x = (-10).dp), color = EdityColors.Danger)
         }
     }
     editing?.let { (index, text) ->
-        var value by remember(index) { mutableStateOf(text) }
-        AlertDialog(
-            onDismissRequest = { editing = null },
-            containerColor = EdityColors.Surface,
-            title = { Text("Fix this word", style = MaterialTheme.typography.titleMedium) },
-            text = {
-                OutlinedTextField(
-                    value = value,
-                    onValueChange = { value = it.take(40) },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = EdityColors.Golden, cursorColor = EdityColors.Golden),
-                )
-            },
-            confirmButton = { TextButton(onClick = { onEditWord(index, value); editing = null }) { Text("Save", color = EdityColors.Golden) } },
-            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel", color = EdityColors.Muted) } },
-        )
+        com.dawray.edity.ui.screens.NameDialog("Fix this word", text, onClose = { editing = null }, limit = 40) { onEditWord(index, it); editing = null }
     }
 }
 
@@ -393,20 +297,16 @@ fun BusyCard(line: String, progress: Float, modifier: Modifier = Modifier) {
     Column(
         modifier
             .padding(24.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(EdityColors.Surface)
-            .padding(20.dp),
+            .widthIn(max = 320.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(EdityColors.Sheet)
+            .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Edi(size = 72.dp)
+        Edi(size = 88.dp)
         Spacer(Modifier.height(8.dp))
         Text(line, style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
-        LinearProgressIndicator(
-            progress = { progress.coerceIn(0f, 1f) },
-            color = EdityColors.Golden,
-            trackColor = EdityColors.Line,
-            modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
-        )
+        GoldBar(progress)
     }
 }

@@ -24,6 +24,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.rounded.CloseFullscreen
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.ui.text.style.TextAlign
+import com.dawray.edity.ui.theme.EditySpace
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -34,14 +42,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
@@ -53,7 +59,6 @@ import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.Filter
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Mic
@@ -64,14 +69,10 @@ import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -122,7 +123,6 @@ import com.dawray.edity.edit.TimelineOps
 import com.dawray.edity.edit.segmentItem
 import com.dawray.edity.look.Zooms
 import com.dawray.edity.plan.AudioClip
-import com.dawray.edity.plan.EditPlan
 import com.dawray.edity.plan.Source
 import com.dawray.edity.render.OverlayPainter
 import com.dawray.edity.render.LooksPainter
@@ -140,6 +140,7 @@ import com.dawray.edity.look.LookBuilder
 import com.dawray.edity.style.StyleStore
 import com.dawray.edity.edit.EditTools
 import androidx.media3.common.Effect
+import com.dawray.edity.ui.components.*
 import com.dawray.edity.ui.theme.EdityColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -350,8 +351,8 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
         if (state.committed.captions != null && state.committed.words.isNotEmpty()) { sheet = Sheet.Captions; return }
         player.pause()
         state.runJob("Listening to every word…", ::say, { progress ->
-            // New captions use your learned look, if Edi has learned one.
-            val profile = StyleStore(context).load()?.takeIf { it.learned }
+            // New captions get the look of the style that's picked in AI editing.
+            val profile = StyleStore(context).load()
             tools.captions(state.committed, progress, profile?.let { Captions(look = it.caption, y = it.captionY) })
         }) {
             state.edi("Captions are in. Tap Captions to restyle or fix a word.", 4)
@@ -439,7 +440,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                 else -> {
                     val next = EdiActions.apply(state.committed, c, profile)
                     if (next == null || next == state.committed) {
-                        say(if (c.id == "my_style") "Teach me your style first: add videos in AI editing." else "Nothing to change there.")
+                        say(if (c.id == "my_style") (if (profile == null) "I haven't studied that video yet. Pick a style in AI editing." else "It already has your style.") else "Nothing to change there.")
                     } else {
                         state.commit(next)
                         state.edi(EdiCommands.kind(c.id)?.says ?: "Done.")
@@ -500,18 +501,11 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
         if (fullscreen) {
             Column(Modifier.fillMaxSize()) {
                 Preview(state, player, Modifier.weight(1f).fillMaxWidth(), onTap = ::togglePlay)
-                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     PlayButton(playing, ::togglePlay)
                     Spacer(Modifier.width(12.dp))
-                    Text("${Format.time(state.time)} / ${Format.time(plan.duration)}", style = MaterialTheme.typography.labelMedium, color = EdityColors.Muted)
-                    Spacer(Modifier.weight(1f))
-                    Row(
-                        Modifier.clip(CircleShape).background(EdityColors.Surface).clickable { fullscreen = false }.padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Edit", style = MaterialTheme.typography.labelLarge)
-                        Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = null, tint = EdityColors.Cream)
-                    }
+                    Time(state.time, plan.duration, Modifier.weight(1f))
+                    RoundButton(Icons.Rounded.CloseFullscreen, "Back to editing", { fullscreen = false })
                 }
             }
         } else {
@@ -520,13 +514,15 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                     name = plan.name,
                     onClose = onClose,
                     onRename = { renaming = true },
-                    onNext = { player.pause(); exporting = true },
+                    onExport = { player.pause(); exporting = true },
                 )
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Preview(state, player, Modifier.fillMaxSize(), onTap = ::togglePlay)
-                    IconButton(onClick = { fullscreen = true }, modifier = Modifier.align(Alignment.BottomCenter)) {
-                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Full screen", tint = EdityColors.Cream)
-                    }
+                    BuddyBadge(
+                        line = state.ediLine,
+                        onClick = { player.pause(); sheet = Sheet.Buddy },
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 4.dp),
+                    )
                 }
                 ControlRow(
                     playing = playing,
@@ -537,29 +533,26 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                     onPlay = ::togglePlay,
                     onUndo = { player.pause(); state.undo() },
                     onRedo = { player.pause(); state.redo() },
+                    onFullscreen = { fullscreen = true },
                 )
-                Box {
-                TimelineView(
-                    state = state,
-                    cache = cache,
-                    pps = pps,
-                    onPps = { pps = it },
-                    scroll = scroll,
-                    onTouch = { if (player.isPlaying) player.pause() },
-                    onAddAudio = { addAudio.launch(arrayOf("audio/*")) },
-                    onAddClips = { addClips.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
-                    onToggleMute = {
-                        val next = if (state.committed.videoVolume == 0.0) 1.0 else 0.0
-                        state.commit(state.committed.copy(videoVolume = next))
-                        say(if (next == 0.0) "Clip sound muted." else "Clip sound back on.")
-                    },
-                    modifier = Modifier.height(timelineHeight(plan)),
-                )
-                BuddyBadge(
-                    line = state.ediLine,
-                    onClick = { player.pause(); sheet = Sheet.Buddy },
-                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 8.dp),
-                )
+                val timeline = timelineHeight(plan)
+                Box(Modifier.heightIn(max = 236.dp).verticalScroll(rememberScrollState())) {
+                    TimelineView(
+                        state = state,
+                        cache = cache,
+                        pps = pps,
+                        onPps = { pps = it },
+                        scroll = scroll,
+                        onTouch = { if (player.isPlaying) player.pause() },
+                        onAddAudio = { addAudio.launch(arrayOf("audio/*")) },
+                        onAddClips = { addClips.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
+                        onToggleMute = {
+                            val next = if (state.committed.videoVolume == 0.0) 1.0 else 0.0
+                            state.commit(state.committed.copy(videoVolume = next))
+                            say(if (next == 0.0) "Clip sound muted." else "Clip sound back on.")
+                        },
+                        modifier = Modifier.height(timeline),
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
                 when (val sel = state.selection) {
@@ -589,8 +582,8 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                                     state.edi(listOf("Gone. Tighter already.", "Bye, boring bit.").random())
                                 }
                             },
-                            Tool("Done", Icons.Rounded.Check) { state.selection = null },
                         ),
+                        onClose = { state.selection = null },
                     )
                     is Selection.Sound -> ToolRow(
                         listOf(
@@ -603,8 +596,8 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                                 state.commit(TimelineOps.deleteAudio(state.committed, sel.id))
                                 state.selection = null
                             },
-                            Tool("Done", Icons.Rounded.Check) { state.selection = null },
                         ),
+                        onClose = { state.selection = null },
                     )
                     is Selection.Layer -> {
                         val layer = state.committed.layers.firstOrNull { it.id == sel.id }
@@ -620,22 +613,22 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                                     state.commit(TimelineOps.deleteLayer(state.committed, sel.id))
                                     state.selection = null
                                 },
-                                Tool("Done", Icons.Rounded.Check) { state.selection = null },
-                            ),
+                                ),
+                            onClose = { state.selection = null },
                         )
                     }
                     null -> ToolRow(
                         listOf(
-                            Tool("Why?", Icons.Rounded.Lightbulb) { player.pause(); sheet = Sheet.Why },
-                            Tool("Script", Icons.Rounded.Description) { openScript() },
-                            Tool("Audio", Icons.Rounded.MusicNote) { addAudio.launch(arrayOf("audio/*")) },
                             Tool("Text", Icons.Rounded.TextFields) { sheet = Sheet.Text(null) },
-                            Tool("Voice", Icons.Rounded.Mic) { sheet = Sheet.Voice },
                             Tool("Captions", Icons.Rounded.ClosedCaption) { openCaptions() },
+                            Tool("Audio", Icons.Rounded.MusicNote) { addAudio.launch(arrayOf("audio/*")) },
                             Tool("Sound FX", Icons.Rounded.GraphicEq) { sheet = Sheet.Sfx },
+                            Tool("Voice", Icons.Rounded.Mic) { sheet = Sheet.Voice },
+                            Tool("Script", Icons.Rounded.Description) { openScript() },
+                            Tool("Why?", Icons.Rounded.Lightbulb) { player.pause(); sheet = Sheet.Why },
+                            Tool("Transitions", Icons.Rounded.SwapHoriz) { sheet = Sheet.Transitions },
                             Tool("Adjust", Icons.Rounded.Tune) { sheet = Sheet.Adjust },
                             Tool("Filters", Icons.Rounded.Filter) { sheet = Sheet.Filters },
-                            Tool("Transitions", Icons.Rounded.SwapHoriz) { sheet = Sheet.Transitions },
                             Tool("Looks", Icons.Rounded.AutoAwesome) { sheet = Sheet.Looks },
                             Tool("Overlay", Icons.Rounded.Layers) { sheet = Sheet.Overlay },
                             Tool("Sticker", Icons.Rounded.EmojiEmotions) { sheet = Sheet.Stickers },
@@ -792,24 +785,22 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
     unsure?.let { (request, options) ->
         AlertDialog(
             onDismissRequest = { unsure = null },
-            containerColor = EdityColors.Surface,
-            title = { Text("Did you mean…", style = MaterialTheme.typography.titleMedium) },
+            containerColor = EdityColors.Sheet,
+            title = { Text("Did you mean…", style = MaterialTheme.typography.titleLarge) },
             text = {
                 Column {
                     Text("I wasn't sure what \u201C${request.take(60)}\u201D means, so I'd rather ask than guess.", color = EdityColors.Muted)
                     Spacer(Modifier.height(12.dp))
                     options.forEach { k ->
-                        TextButton(onClick = { unsure = null; askEdi(EdiCommands.phrase(k)) }) {
-                            Text(k.says, color = EdityColors.Golden, style = MaterialTheme.typography.labelLarge)
-                        }
+                        TextAction(k.says, { unsure = null; askEdi(EdiCommands.phrase(k)) }, Modifier.offset(x = (-10).dp))
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { unsure = null }) { Text("None of these", color = EdityColors.Muted) } },
+            confirmButton = { TextAction("None of these", { unsure = null }, color = EdityColors.Muted) },
         )
     }
     if (renaming) {
-        RenameDialog(plan.name, onDismiss = { renaming = false }) { state.rename(it); renaming = false }
+        com.dawray.edity.ui.screens.NameDialog("Name this project", plan.name, onClose = { renaming = false }) { state.rename(it); renaming = false }
     }
     volumeFor?.let { target ->
         val current = when (target) {
@@ -831,6 +822,15 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
         }
     }
     if (exporting) {
+        // Phones have few video decoders: hand the preview's over while exporting, then pick up where it was.
+        DisposableEffect(player) {
+            player.stop()
+            bedPlayer.stop()
+            onDispose {
+                player.prepare()
+                bedPlayer.prepare()
+            }
+        }
         ExportSheet(state, onDismiss = { exporting = false })
     }
 }
@@ -858,9 +858,6 @@ private sealed interface Sheet {
     data object Looks : Sheet
 }
 
-private fun timelineHeight(plan: EditPlan) =
-    20.dp + 36.dp * (TimelineOps.audioLanes(plan.audioClips).size + TimelineOps.layerLanes(plan.layers).size) + 40.dp + 64.dp + 12.dp
-
 private fun displayName(context: Context, uri: Uri): String = runCatching {
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
         if (c.moveToFirst()) c.getString(0) else null
@@ -886,7 +883,7 @@ private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, o
         Box(
             Modifier
                 .aspectRatio(ratio, matchHeightConstraintsFirst = ratio < 1f)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(EdityColors.Surface)
                 .clipToBounds(),
         ) {
@@ -1003,45 +1000,39 @@ private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, o
 }
 
 @Composable
-private fun TopBar(name: String, onClose: () -> Unit, onRename: () -> Unit, onNext: () -> Unit) {
+private fun TopBar(name: String, onClose: () -> Unit, onRename: () -> Unit, onExport: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, contentDescription = "Close", tint = EdityColors.Cream) }
-        Row(
-            Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(onClick = onRename).padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                name.ifBlank { "New project" },
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Rename", tint = EdityColors.Muted)
-        }
-        Text("1080p", style = MaterialTheme.typography.labelLarge, color = EdityColors.Muted, modifier = Modifier.padding(horizontal = 12.dp))
-        Row(
-            Modifier.clip(CircleShape).background(EdityColors.Golden).clickable(onClick = onNext).padding(start = 18.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Next", style = MaterialTheme.typography.labelLarge, color = EdityColors.Navy)
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = EdityColors.Navy)
-        }
+        RoundButton(Icons.Rounded.Close, "Close", onClose)
+        Text(
+            name.ifBlank { "Untitled" },
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).press(onClick = onRename).padding(horizontal = 12.dp, vertical = 11.dp),
+        )
+        Box(
+            Modifier.press(onClick = onExport).height(EditySpace.touch).clip(CircleShape).background(EdityColors.Golden).padding(horizontal = 20.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text("Export", style = MaterialTheme.typography.labelLarge, color = EdityColors.Navy) }
     }
 }
 
 @Composable
 private fun PlayButton(playing: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick) {
-        Icon(
-            if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-            contentDescription = if (playing) "Pause" else "Play",
-            tint = EdityColors.Cream,
-            modifier = Modifier.size(32.dp),
-        )
+    RoundButton(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play", onClick)
+}
+
+/** Where the playhead is, out of how long. Digits keep their width so nothing jitters. */
+@Composable
+private fun Time(time: Double, duration: Double, modifier: Modifier = Modifier) {
+    val digits = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+    Row(modifier) {
+        Text(Format.time(time), style = digits)
+        Text(" / ${Format.time(duration)}", style = digits, color = EdityColors.Muted)
     }
 }
 
@@ -1055,63 +1046,42 @@ private fun ControlRow(
     onPlay: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
+    onFullscreen: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        PlayButton(playing, onPlay)
-        Spacer(Modifier.weight(1f))
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(Format.time(time), style = MaterialTheme.typography.labelLarge)
-            Text(Format.time(duration), style = MaterialTheme.typography.labelMedium, color = EdityColors.Muted)
-        }
-        Spacer(Modifier.weight(1f))
-        IconButton(onClick = onUndo, enabled = canUndo) {
-            Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo", tint = if (canUndo) EdityColors.Cream else EdityColors.Line)
-        }
-        IconButton(onClick = onRedo, enabled = canRedo) {
-            Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo", tint = if (canRedo) EdityColors.Cream else EdityColors.Line)
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+        Time(time, duration, Modifier.align(Alignment.CenterStart).padding(start = 4.dp))
+        Box(Modifier.align(Alignment.Center)) { PlayButton(playing, onPlay) }
+        Row(Modifier.align(Alignment.CenterEnd)) {
+            RoundButton(Icons.AutoMirrored.Rounded.Undo, "Undo", onUndo, enabled = canUndo, filled = false)
+            RoundButton(Icons.AutoMirrored.Rounded.Redo, "Redo", onRedo, enabled = canRedo, filled = false)
+            RoundButton(Icons.Rounded.OpenInFull, "Full screen", onFullscreen, filled = false)
         }
     }
 }
 
 private class Tool(val label: String, val icon: ImageVector, val danger: Boolean = false, val onClick: () -> Unit)
 
+/** The tools along the bottom. With something selected, the round arrow on the left goes back to all of them. */
 @Composable
-private fun ToolRow(tools: List<Tool>) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        tools.forEach { tool ->
-            val tint = if (tool.danger) EdityColors.Danger else EdityColors.Cream
-            Column(
-                Modifier.width(68.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = tool.onClick).padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Icon(tool.icon, contentDescription = null, tint = tint, modifier = Modifier.size(26.dp))
-                Spacer(Modifier.height(4.dp))
-                Text(tool.label, style = MaterialTheme.typography.labelMedium, color = if (tool.danger) EdityColors.Danger else EdityColors.Muted, maxLines = 1)
+private fun ToolRow(tools: List<Tool>, onClose: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (onClose != null) {
+            RoundButton(Icons.Rounded.KeyboardArrowDown, "Done", onClose, Modifier.padding(start = 12.dp, end = 4.dp))
+        }
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            tools.forEach { tool ->
+                Column(
+                    Modifier.press(scale = 0.9f, onClick = tool.onClick).widthIn(min = 70.dp).padding(horizontal = 4.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(tool.icon, contentDescription = null, tint = if (tool.danger) EdityColors.Danger else EdityColors.Cream, modifier = Modifier.size(25.dp))
+                    Spacer(Modifier.height(5.dp))
+                    Text(tool.label, style = MaterialTheme.typography.labelSmall, color = if (tool.danger) EdityColors.Danger else EdityColors.Muted, maxLines = 1)
+                }
             }
         }
     }
-}
-
-@Composable
-private fun RenameDialog(current: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
-    var text by remember { mutableStateOf(current) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = EdityColors.Surface,
-        title = { Text("Name this project", style = MaterialTheme.typography.titleMedium) },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it.take(60) },
-                singleLine = true,
-                placeholder = { Text("New project") },
-                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = EdityColors.Golden, cursorColor = EdityColors.Golden),
-            )
-        },
-        confirmButton = { TextButton(onClick = { onSave(text) }) { Text("Save", color = EdityColors.Golden) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = EdityColors.Muted) } },
-    )
 }

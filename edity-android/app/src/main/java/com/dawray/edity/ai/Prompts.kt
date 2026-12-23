@@ -1,6 +1,5 @@
 package com.dawray.edity.ai
 
-import com.dawray.edity.look.HookText
 import com.dawray.edity.look.TimedWord
 import com.dawray.edity.style.StyleProfile
 
@@ -22,7 +21,7 @@ object Prompts {
     fun hook(transcript: String, profile: StyleProfile?): String =
         """
         You are Edi, an expert short-video editor. Write a hook title for the start of this video.
-        Rules: 3 to 8 words, in the speaker's language, makes people want to keep watching, no hashtags, no emojis, no quotes.${styleNotes(profile)}
+        Rules: 2 to 5 words, says what the video is about using words the speaker used, no numbers of things, no ages, no hashtags, no emojis, no quotes. Good example: the 2027 non-negotiables.${styleNotes(profile)}
 
         Transcript: ${transcript.take(MAX_TRANSCRIPT_CHARS)}
 
@@ -31,8 +30,8 @@ object Prompts {
 
     fun readHook(answer: String): String? {
         val line = answer.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return null
-        val clean = line.removePrefix("Title:").removePrefix("title:").replace(Regex("[#*_]"), "").trim()
-        return HookText.tidy(clean)
+        val clean = line.removePrefix("Title:").removePrefix("title:").replace(Regex("[#*_]"), "").trim().trim('"', '\u201C', '\u201D').trimEnd('.')
+        return clean.takeIf { it.length > 3 }
     }
 
     fun photos(words: List<TimedWord>, count: Int, kinds: List<String> = emptyList()): String {

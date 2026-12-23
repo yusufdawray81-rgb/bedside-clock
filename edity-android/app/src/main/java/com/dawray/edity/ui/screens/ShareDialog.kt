@@ -1,18 +1,17 @@
 package com.dawray.edity.ui.screens
 
 import android.net.Uri
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.navigationBarsPadding
+import com.dawray.edity.ui.components.EditySheet
+import com.dawray.edity.ui.theme.EditySpace
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.dawray.edity.data.Imports
 import com.dawray.edity.ui.components.Edi
 import com.dawray.edity.ui.components.GoldenButton
@@ -52,29 +50,24 @@ fun ShareDialog(uris: List<Uri>, onChoice: (ShareChoice, List<String>) -> Unit, 
             onChoice(choice, kept)
         }
     }
-    Dialog(onDismissRequest = { if (busy == null) onDismiss() }) {
-        Column(
-            Modifier.fillMaxWidth().background(EdityColors.Surface, RoundedCornerShape(12.dp)).padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+    EditySheet(onDismissRequest = { if (busy == null) onDismiss() }) {
+        Column(Modifier.padding(horizontal = EditySpace.edge).navigationBarsPadding().padding(bottom = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Edi(size = 56.dp)
+                Edi(size = 64.dp)
                 Spacer(Modifier.width(12.dp))
-                Text(
-                    busy ?: if (uris.size == 1) "Got your video! What shall we do?" else "Got ${uris.size} videos! What shall we do?",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(if (uris.size == 1) "Got your video" else "Got your ${uris.size} videos", style = MaterialTheme.typography.titleLarge)
+                    Text(busy ?: "What shall we do with ${if (uris.size == 1) "it" else "them"}?", style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted)
+                }
             }
             Spacer(Modifier.height(20.dp))
-            GoldenButton("Edit it in my style", onClick = { go(ShareChoice.Ai) }, enabled = busy == null)
+            GoldenButton("Edit in my style", onClick = { go(ShareChoice.Ai) }, enabled = busy == null)
             if (uris.size == 1) {
-                Spacer(Modifier.height(8.dp))
-                QuietButton("Find the best clips in it", onClick = { go(ShareChoice.Clips) }, enabled = busy == null)
+                Spacer(Modifier.height(10.dp))
+                QuietButton("Find the best clips", onClick = { go(ShareChoice.Clips) }, enabled = busy == null)
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             QuietButton("Edit it myself", onClick = { go(ShareChoice.Normal) }, enabled = busy == null)
-            TextButton(onClick = onDismiss, enabled = busy == null) { Text("Not now", color = EdityColors.Muted) }
         }
     }
 }

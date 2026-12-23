@@ -1,21 +1,16 @@
 package com.dawray.edity.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -32,13 +27,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.dawray.edity.data.SettingsStore
+import com.dawray.edity.ui.components.backdrop
+import com.dawray.edity.ui.components.glass
+import com.dawray.edity.ui.components.rememberBackdrop
+import com.dawray.edity.ui.components.rememberTick
 import com.dawray.edity.ui.screens.AiEditingScreen
 import com.dawray.edity.ui.screens.NormalEditingScreen
 import com.dawray.edity.ui.screens.ProjectsScreen
 import com.dawray.edity.ui.theme.EdityColors
+import com.dawray.edity.ui.theme.Motion
 
 enum class Tab(val label: String, val icon: ImageVector) {
     Projects("Projects", Icons.Rounded.GridView),
@@ -46,7 +49,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
     Normal("Normal editing", Icons.Rounded.ContentCut),
 }
 
-/** The three tabs, with a floating pill bar at the bottom. */
+/** The three tabs, under a floating glass bar. */
 @Composable
 fun MainScreen(
     store: SettingsStore,
@@ -54,48 +57,52 @@ fun MainScreen(
     onAiEdit: (List<String>, com.dawray.edity.plan.Kind?, com.dawray.edity.style.EditAnswers) -> Unit,
     onFindClips: (String, com.dawray.edity.style.EditAnswers) -> Unit,
     onSettings: () -> Unit,
+    startTab: Tab = Tab.Projects,
 ) {
-    var tab by rememberSaveable { mutableStateOf(Tab.Projects) }
-    val barSpace = 88.dp
+    var tab by rememberSaveable { mutableStateOf(startTab) }
+    val backdrop = rememberBackdrop()
+    val barSpace = 84.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(Modifier.fillMaxSize().background(EdityColors.Navy)) {
-        Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            when (tab) {
+        AnimatedContent(
+            targetState = tab,
+            transitionSpec = { (fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.985f)) togetherWith fadeOut(tween(90)) },
+            label = "tab",
+            modifier = Modifier.fillMaxSize().backdrop(backdrop).background(EdityColors.Navy),
+        ) { shown ->
+            when (shown) {
                 Tab.Projects -> ProjectsScreen(store, onOpen = onOpenProject, onSettings = onSettings, bottomPadding = barSpace)
-                Tab.Ai -> AiEditingScreen(onEditClips = onAiEdit, onFindClips = onFindClips, bottomPadding = barSpace)
+                Tab.Ai -> AiEditingScreen(store, onEditClips = onAiEdit, onFindClips = onFindClips, bottomPadding = barSpace)
                 Tab.Normal -> NormalEditingScreen(onOpen = onOpenProject, bottomPadding = barSpace)
             }
         }
-        Row(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 12.dp)
-                .fillMaxWidth()
-                .height(64.dp)
-                .clip(CircleShape)
-                .background(EdityColors.Surface)
-                .padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        // Content melts away under the bar instead of meeting a line.
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(barSpace + 24.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, EdityColors.Navy.copy(alpha = 0.9f)))),
+        )
+        TabBar(tab, onPick = { tab = it }, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp).glass(backdrop, CircleShape))
+    }
+}
+
+@Composable
+private fun TabBar(tab: Tab, onPick: (Tab) -> Unit, modifier: Modifier) {
+    val tick = rememberTick()
+    BoxWithConstraints(modifier.fillMaxWidth().height(64.dp).padding(5.dp)) {
+        val each = maxWidth / Tab.entries.size
+        val x by animateDpAsState(each * tab.ordinal, Motion.smooth(), label = "bar")
+        Box(Modifier.offset(x = x).width(each).fillMaxHeight().clip(CircleShape).background(Color.White.copy(alpha = 0.10f)))
+        Row(Modifier.fillMaxSize()) {
             Tab.entries.forEach { t ->
-                val selected = t == tab
-                val bg by animateColorAsState(
-                    if (selected) EdityColors.SurfaceHigh else EdityColors.Surface,
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                    label = "tab",
-                )
+                val on = t == tab
+                val ink by animateColorAsState(if (on) EdityColors.Golden else EdityColors.Cream.copy(alpha = 0.72f), tween(160), label = "ink")
                 Column(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxSize()
-                        .clip(CircleShape)
-                        .background(bg)
-                        .clickable { tab = t },
+                    Modifier.weight(1f).fillMaxHeight().selectable(selected = on, interactionSource = null, indication = null, role = Role.Tab) { if (!on) { tick(); onPick(t) } },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Icon(t.icon, contentDescription = null, tint = if (selected) EdityColors.Golden else EdityColors.Muted, modifier = Modifier.size(22.dp))
-                    Text(t.label, style = MaterialTheme.typography.labelMedium, color = if (selected) EdityColors.Cream else EdityColors.Muted, maxLines = 1)
+                    Icon(t.icon, contentDescription = null, tint = ink, modifier = Modifier.size(23.dp))
+                    Spacer(Modifier.height(3.dp))
+                    Text(t.label, style = MaterialTheme.typography.labelSmall, color = ink, maxLines = 1)
                 }
             }
         }

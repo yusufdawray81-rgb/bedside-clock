@@ -99,9 +99,6 @@ class LookTest {
 
     @Test fun hookFallbackIsThreeToEightWords() {
         fun w(text: String) = text.split(" ").mapIndexed { i, t -> TimedWord(t, i * 0.4, i * 0.4 + 0.3, false, i) }
-        assertEquals("I quit my phone for 7 days", HookText.fallback(w("I quit my phone for 7 days. It changed everything.")))
-        assertEquals("Here is the one habit that changed", HookText.fallback(w("here is the one habit that changed my whole life completely")).let { it?.split(" ")?.take(7)?.joinToString(" ") })
-        assertNull(HookText.fallback(w("Hi.")))
         assertNull(HookText.tidy("Way too long a title for a tiny little video hook"))
         assertEquals("Stop scrolling and do this", HookText.tidy("\"stop scrolling and do this.\""))
     }
@@ -117,6 +114,16 @@ class LookTest {
         assertEquals(p, EditPlan.fromJson(p.toJson()))
         // Phase 2 plans (without the new fields) still load.
         assertEquals(base, EditPlan.fromJson(base.toJson()))
+    }
+}
+
+class TitleClipTest {
+    private fun title(said: String) = TitleWriter.write(said.split(" ").mapIndexed { i, w -> TimedWord(w, i * 0.3, i * 0.3 + 0.25, false, i) })!!.first
+
+    @Test fun titlesAreNeverHalfAThought() {
+        assertEquals("the habits that changed my whole year", title("Here are the three habits that changed my whole year."))
+        assertEquals("i quit my phone for 7 days", title("I quit my phone for 7 days."))
+        assertEquals("i quit my phone", title("I quit my phone for seven days and then everything about my life changed."))
     }
 }
 
@@ -152,7 +159,7 @@ class LookBuilderTest {
         val words = "Hello there everyone welcome back to the channel".split(" ").mapIndexed { i, t -> Word("a", 0.5 + i * 0.4, 0.3, t) }
         val base = CleanCut.plan("x", listOf(Source("a", "u", 6.0)), words)
         val style = com.dawray.edity.data.presetById("x")
-        assertEquals("edi", LookBuilder.apply(base, style, emptyMap(), emptyMap(), "The habit nobody talks about").hook!!.source)
+        assertEquals("edi", LookBuilder.apply(base, style, emptyMap(), emptyMap(), "The channel nobody talks about").hook!!.source)
         // An over-long AI title falls back to the transcript.
         assertEquals("transcript", LookBuilder.apply(base, style, emptyMap(), emptyMap(), "one two three four five six seven eight nine ten").hook!!.source)
     }

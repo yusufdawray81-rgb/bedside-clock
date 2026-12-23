@@ -9,6 +9,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,7 +74,7 @@ fun rememberFileImage(file: File?): ImageBitmap? {
 @Composable
 fun Cover(file: File?, modifier: Modifier = Modifier) {
     val image = rememberFileImage(file)
-    Box(modifier.aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp)).background(EdityColors.Surface)) {
+    Box(modifier.aspectRatio(9f / 16f).clip(RoundedCornerShape(14.dp)).background(EdityColors.Surface)) {
         image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
     }
 }
@@ -90,9 +92,12 @@ fun rememberVideoPicker(onPicked: (List<Uri>) -> Unit): () -> Unit {
     return { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
 }
 
-/** The owner's reference videos in a row, with an add tile at the end. */
+/**
+ * The owner's reference videos in a row, with an add tile at the front.
+ * With [onSelect], a tap picks one to copy and [selected] gets a gold ring.
+ */
 @Composable
-fun ReferenceRow(modifier: Modifier = Modifier, onChanged: () -> Unit = {}) {
+fun ReferenceRow(modifier: Modifier = Modifier, selected: String? = null, onSelect: ((String) -> Unit)? = null, centred: Boolean = false, onChanged: () -> Unit = {}) {
     val context = LocalContext.current
     val store = remember { References(context) }
     var refs by remember { mutableStateOf(emptyList<Reference>()) }
@@ -116,20 +121,28 @@ fun ReferenceRow(modifier: Modifier = Modifier, onChanged: () -> Unit = {}) {
 
     LazyRow(
         modifier,
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, if (centred) Alignment.CenterHorizontally else Alignment.Start),
     ) {
         items(refs, key = { it.file.path }) { ref ->
             Box(Modifier.width(96.dp)) {
-                Cover(ref.cover, Modifier.width(96.dp))
+                val id = ref.file.nameWithoutExtension
+                val on = id == selected
+                Cover(
+                    ref.cover,
+                    Modifier
+                        .then(if (onSelect != null) Modifier.press { onSelect(id) } else Modifier)
+                        .width(96.dp)
+                        .then(if (on) Modifier.border(2.5.dp, EdityColors.Golden, RoundedCornerShape(14.dp)) else Modifier)
+                        .semantics {
+                            contentDescription = if (on) "Reference video, being copied" else "Reference video"
+                        },
+                )
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
-                        .padding(4.dp)
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(EdityColors.Navy.copy(alpha = 0.75f))
-                        .clickable {
+                        .size(44.dp)
+                        .press(scale = 0.88f) {
                             scope.launch {
                                 withContext(Dispatchers.IO) { store.remove(ref) }
                                 refs = refs - ref
@@ -138,7 +151,9 @@ fun ReferenceRow(modifier: Modifier = Modifier, onChanged: () -> Unit = {}) {
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Remove", tint = EdityColors.Cream, modifier = Modifier.size(16.dp))
+                    Box(Modifier.size(24.dp).clip(CircleShape).background(EdityColors.Navy.copy(alpha = 0.75f)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Remove", tint = EdityColors.Cream, modifier = Modifier.size(15.dp))
+                    }
                 }
             }
         }
@@ -147,8 +162,8 @@ fun ReferenceRow(modifier: Modifier = Modifier, onChanged: () -> Unit = {}) {
                 Modifier
                     .width(96.dp)
                     .aspectRatio(9f / 16f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .border(1.dp, EdityColors.Line, RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(EdityColors.Surface)
                     .clickable(enabled = adding == 0) { pick() }
                     .padding(8.dp),
                 verticalArrangement = Arrangement.Center,

@@ -130,6 +130,41 @@ class CleanupAudioProcessor(private val fx: AudioFx) : BaseAudioProcessor() {
     }
 }
 
+/**
+ * A 6 ms fade at both ends of a kept part, so joining two of them never
+ * clicks. Short enough that no letter is lost. [seconds] is the part's length.
+ */
+@OptIn(UnstableApi::class)
+class JoinFade(private val seconds: Double) : BaseAudioProcessor() {
+    private var frame = 0L
+
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
+            throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+        }
+        return inputAudioFormat
+    }
+
+    override fun onFlush() { frame = 0 }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val input = inputBuffer.order(ByteOrder.nativeOrder())
+        val size = input.remaining()
+        if (size == 0) return
+        val out = replaceOutputBuffer(size).order(ByteOrder.nativeOrder())
+        val ch = inputAudioFormat.channelCount
+        val total = (seconds * inputAudioFormat.sampleRate).toLong()
+        val fade = (0.006 * inputAudioFormat.sampleRate).coerceAtLeast(1.0)
+        val float = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+        while (input.remaining() >= inputAudioFormat.bytesPerFrame) {
+            val g = minOf(frame / fade, (total - frame) / fade, 1.0).coerceAtLeast(0.0)
+            for (k in 0 until ch) if (float) out.putFloat((input.getFloat() * g).toFloat()) else out.putShort((input.getShort() * g).toInt().toShort())
+            frame++
+        }
+        out.flip()
+    }
+}
+
 /** Turns the clips' own sound up or down (0 = muted). */
 @OptIn(UnstableApi::class)
 class VolumeAudioProcessor(private val gain: Double) : BaseAudioProcessor() {

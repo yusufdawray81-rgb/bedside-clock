@@ -125,6 +125,7 @@ object PresetLibrary {
         FontPreset("titan", "Titan", "fun", "OFL"),
         FontPreset("bungee", "Bungee", "retro", "OFL"),
         FontPreset("righteous", "Righteous", "retro", "OFL"),
+        FontPreset("tinos", "Tinos", "elegant", "OFL"),
         FontPreset("playfair", "Playfair", "elegant", "OFL"),
         FontPreset("marker", "Marker", "hand", "Apache 2.0"),
         FontPreset("caveat", "Caveat", "hand", "OFL"),
@@ -149,6 +150,7 @@ object PresetLibrary {
      * highlight (the owner's rule); a few use another highlight colour you can pick.
      */
     val captions = listOf(
+        CaptionPreset("mine", "My style", "Grey words fill in white as you say them", com.dawray.edity.style.MyStyle.captions),
         CaptionPreset("punch", "Punch", "Big bold capitals, thick outline", CaptionLook(WHITE, WHITE, outline = true, uppercase = true, size = 0.078, font = "montserrat", maxWords = 3, weight = 900, stroke = 0.18)),
         CaptionPreset("punch_green", "Punch green", "Punch with the spoken word in green", CaptionLook(WHITE, "#3DDC97", outline = true, uppercase = true, size = 0.078, font = "montserrat", maxWords = 3, weight = 900, stroke = 0.18, highlight = "color")),
         CaptionPreset("one_word", "One word", "One huge word at a time", CaptionLook(WHITE, WHITE, outline = true, uppercase = true, size = 0.11, font = "anton", maxWords = 1, stroke = 0.12, animation = "pop", highlight = "none")),

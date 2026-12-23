@@ -42,6 +42,8 @@ data class TextLine(
     val centerX: Double = 0.5,
     /** Lines of text this caption is made of (2 when it wraps). */
     val rows: Int = 1,
+    /** Words not said yet are dimmer than the ones already said: the colour they wait in. */
+    val waiting: Int? = null,
 )
 
 /**
@@ -75,7 +77,9 @@ object CaptionReader {
         // Captions keep changing; text that never changes (a username, a logo) isn't captions.
         val (_, best) = bands.filter { (_, ls) ->
             val said = ls.map { it.content.lowercase() }.filter { it.isNotBlank() }
-            said.isEmpty() || said.distinct().size * 2 >= said.size
+            val different = said.distinct().size
+            // Phrases that stay up a second or more are read several times each, so count how many there are too.
+            said.isEmpty() || different * 2 >= said.size || (different >= 4 && different * 7 >= said.size)
         }.maxByOrNull { (_, ls) -> ls.map { it.frame }.distinct().size } ?: return null
         val frames = best.map { it.frame }.distinct().size
         if (frames < 3 || frames < framesRead * 0.25) return null
@@ -178,7 +182,11 @@ object CaptionReader {
         // The word being said: its own box, bigger letters, a different colour, or nothing.
         val wordBoxes = lines.mapNotNull { it.wordBox?.let(::quantise) }
         val activeBox = if (wordBoxes.size >= lines.size * 0.3) mode(wordBoxes) else null
+        // Words that fill in as they're said show up half-filled in some frames, always from the left.
+        val waiting = lines.mapNotNull { it.waiting?.let(::quantise) }
+        val fills = waiting.size >= 3 && waiting.size >= lines.count { it.words > 1 } * 0.15
         val highlight = when {
+            fills -> "fill"
             activeBox != null -> "box"
             accent != text -> "color"
             lines.count { it.bigWord } >= lines.size * 0.3 -> "scale"
@@ -186,13 +194,16 @@ object CaptionReader {
         }
         return CaptionLook(
             text = CaptionStyles.hex(text),
-            active = CaptionStyles.hex(accent),
+            active = CaptionStyles.hex(if (fills) text else accent),
             outline = outline,
             box = if (boxes.size * 2 >= lines.size) CaptionStyles.hex(mode(boxes)) else null,
             uppercase = lines.count { it.uppercase } * 2 > lines.size,
             size = size(lines),
             font = font,
-            maxWords = StyleLearner.median(lines.map { it.words.toDouble() })!!.roundToInt().coerceIn(1, 8),
+            maxWords = longest(lines),
+            phrases = fills || longest(lines) in 2..4,
+            keepStops = lines.count { it.content.trimEnd().endsWith('.') } >= maxOf(2.0, lines.size * 0.08),
+            dim = if (fills) CaptionStyles.hex(mode(waiting)) else CaptionLook().dim,
             lines = if (lines.count { it.rows >= 2 } * 2 >= lines.size) 2 else 1,
             weight = StyleLearner.median(lines.filter { it.font == font }.map { it.weight.toDouble() })?.roundToInt() ?: 800,
             stroke = if (outline) round(StyleLearner.median(lines.filter { it.outline && it.stroke > 0 }.map { it.stroke }) ?: 0.12) else 0.0,
@@ -201,6 +212,27 @@ object CaptionReader {
             highlight = highlight,
             activeBox = activeBox?.let(CaptionStyles::hex),
         )
+    }
+
+    /** Words in a full line: most of its captions are this long or shorter. */
+    private fun longest(lines: List<TextLine>): Int {
+        val counts = lines.map { it.words }.sorted()
+        return counts[((counts.size - 1) * 0.8).toInt()].coerceIn(1, 8)
+    }
+
+    /**
+     * Whether a line is part-way through filling in: the first words in one
+     * colour, all the rest in one plain dimmer grey. Returns that grey.
+     */
+    fun waiting(colors: List<Int>): Int? {
+        if (colors.size < 2) return null
+        val bright = colors.first()
+        val dim = colors.last()
+        fun plain(c: Int) = FrameMath.saturation((c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF) < 0.25
+        if (!plain(dim) || FrameMath.luminance(bright) - FrameMath.luminance(dim) < 45 || FrameMath.luminance(dim) < 60) return null
+        val turn = colors.indexOfFirst { FrameMath.distance(it, bright) > FrameMath.distance(it, dim) }
+        val clean = colors.withIndex().all { (i, c) -> if (i < turn) FrameMath.distance(c, bright) < 60 else FrameMath.distance(c, dim) < 60 }
+        return if (turn >= 1 && clean) dim else null
     }
 
     /** Letter size (fraction of frame width): from the matched font when known, else from the line's height. */
@@ -268,6 +300,11 @@ object CaptionReader {
 
     /** Shadow strength 0..1 from how much dark edge there is. */
     fun shadowStrength(edge: Double): Double = (edge * 2.5).coerceIn(0.2, 1.0)
+
+    /** The same, but a plain wall behind the words isn't a box: a box stops, so further [out] the colour changes. */
+    fun box(ring: IntArray, out: IntArray): Int? = box(ring)?.takeIf { c ->
+        out.count { FrameMath.distance(it, c) < 30 } < out.size * 0.6
+    }
 
     /** Whether the ring around a line is a solid box (plain colour, very even). */
     fun box(ring: IntArray): Int? {
