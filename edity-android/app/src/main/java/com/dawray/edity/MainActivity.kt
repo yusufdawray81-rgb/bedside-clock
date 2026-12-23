@@ -26,6 +26,9 @@ import androidx.navigation.compose.rememberNavController
 import com.dawray.edity.data.SettingsStore
 import com.dawray.edity.data.StylePresets
 import com.dawray.edity.edit.EditJob
+import com.dawray.edity.edit.EditState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import com.dawray.edity.ui.MainScreen
 import com.dawray.edity.ui.editor.EditorScreen
 import com.dawray.edity.ui.screens.EditingScreen
@@ -60,6 +63,8 @@ class MainActivity : ComponentActivity() {
                 val editJob: EditJob = viewModel()
                 val nav = rememberNavController()
                 val scope = rememberCoroutineScope()
+                // An edit you left running (or that finished while you were away) is the first thing to see.
+                LaunchedEffect(Unit) { if (store.prefs.onboarded && editJob.state.value !is EditState.Idle) nav.navigate("ai-run") }
                 shared?.let { uris ->
                     ShareDialog(
                         uris = uris,
@@ -86,7 +91,10 @@ class MainActivity : ComponentActivity() {
                         })
                     }
                     composable("main") {
+                        val editing by editJob.state.collectAsState()
                         MainScreen(
+                            editing = editing,
+                            onEditing = { nav.navigate("ai-run") { launchSingleTop = true } },
                             store = store,
                             onOpenProject = { id -> nav.navigate("editor/$id") },
                             onAiEdit = { clips, kind, answers ->

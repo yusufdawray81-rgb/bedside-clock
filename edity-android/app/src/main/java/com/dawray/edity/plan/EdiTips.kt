@@ -10,7 +10,7 @@ object EdiTips {
         if (d > 60) add("This runs ${d.toInt()} s. Shorts do best under a minute, so look for a part to cut.")
         if (plan.audio == null) add("Tap \u201CClean up my sound\u201D and I'll even out your voice and lower the hiss.")
         if (plan.segments.size == 1 && d > 15) add("One long shot can drag. Split it where you change topic and cut the slow bits.")
-        if (plan.audioClips.isEmpty() && plan.music == null) add("A quiet music bed under your voice makes it feel finished. Try Audio.")
+        if (plan.words.isNotEmpty() && plan.overlays.isEmpty()) add("No photos in this one yet. Tap Photos and I'll find real ones on the web that match what you say.")
         if (isEmpty()) add("Looking good. Hit Next when you're happy.")
     }
 }

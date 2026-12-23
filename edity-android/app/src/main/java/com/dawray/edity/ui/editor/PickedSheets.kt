@@ -41,7 +41,7 @@ fun TitleSheet(initial: Hook, suggestion: String?, onChange: (Hook) -> Unit, onD
 /** Title looks: your serif one first, then the caption library's, with nothing that moves or highlights. */
 val TitleLooks: List<Pair<String, CaptionLook>> =
     listOf("My style" to com.dawray.edity.style.MyStyle.title.look) +
-        PresetLibrary.captions.map { it.name to it.look.copy(highlight = "none", animation = "pop", maxWords = 20, lines = 2, size = maxOf(it.look.size, 0.075)) }
+        PresetLibrary.captions.filter { it.name != "My style" }.map { it.name to it.look.copy(highlight = "none", animation = "pop", maxWords = 20, lines = 2, size = maxOf(it.look.size, 0.075)) }
 
 /** How close one clip is framed. */
 @Composable

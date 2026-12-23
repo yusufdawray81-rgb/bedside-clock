@@ -22,6 +22,7 @@ object EdiLines {
         "Ears on. Every word, every um. No judgement. Okay, a little judgement.",
         "Snip snip. Those pauses never stood a chance.",
         "Making your words pop. You're welcome.",
+        "Finding pictures that match what you said.",
         "Wrapping it up with a bow.",
     )
 

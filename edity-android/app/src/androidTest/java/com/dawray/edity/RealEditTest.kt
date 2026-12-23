@@ -69,7 +69,11 @@ class RealEditTest {
         say("title: ${plan.hook?.text}")
         say("kept: " + plan.words.filter { it.cut == null }.joinToString(" ") { it.text })
         say("cut: " + plan.words.filter { it.cut != null }.joinToString(" ") { "${it.text}(${it.cut})" })
+        plan.overlays.forEach { say("photo at ${it.t}: ${it.query}, ${it.credit}, ${it.creditUrl}") }
         assertNotNull(plan.captions)
+        // Real photos from the web, saved in the project so the export doesn't need the internet.
+        assertTrue("no web photos", plan.overlays.isNotEmpty())
+        plan.overlays.forEach { o -> assertTrue("missing ${o.file}", File(projects.dir(id), o.file).length() > 5_000) }
         assertTrue("pauses were cut", plan.duration < plan.sources.first().duration * 0.85)
 
         val dir = projects.dir(id)

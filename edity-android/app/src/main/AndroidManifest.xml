@@ -7,6 +7,11 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Voice tool: recording a voice-over. Asked for the first time you record. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Edits and exports carry on, with a progress notification, while you use other apps. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Saving exports to the gallery on Android 9 and older. -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
@@ -43,5 +48,9 @@
                 <data android:mimeType="video/*" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".edit.KeepGoing"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

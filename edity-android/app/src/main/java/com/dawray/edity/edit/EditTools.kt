@@ -54,7 +54,7 @@ class EditTools(private val context: Context) {
                 todo.forEachIndexed { i, src ->
                     onProgress(0.3f + 0.7f * i / todo.size, "Listening to clip ${i + 1} of ${todo.size}…")
                     val audio = AudioDecoder.decode(context, Uri.parse(src.uri))
-                    words += whisper.words(src.id, audio)
+                    words += whisper.words(src.id, audio) { p -> onProgress(0.3f + 0.7f * (i + p) / todo.size, "Listening to every word…") }
                 }
             }
         }

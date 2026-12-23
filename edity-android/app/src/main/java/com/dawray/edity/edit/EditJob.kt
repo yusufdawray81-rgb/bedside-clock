@@ -3,7 +3,6 @@ package com.dawray.edity.edit
 import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
 import com.dawray.edity.data.EdiLines
 import com.dawray.edity.data.SettingsStore
 import com.dawray.edity.data.presetById
@@ -33,7 +32,10 @@ import com.dawray.edity.plan.Word
 import com.dawray.edity.transcribe.AudioDecoder
 import com.dawray.edity.transcribe.ModelStore
 import com.dawray.edity.transcribe.Transcriber
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -62,12 +64,11 @@ sealed interface EditState {
 
 /**
  * Runs the Phase 2 pipeline on the phone: merge -> transcribe -> clean cut -> save.
- * Lives in an activity-wide ViewModel so it keeps going if the screen rotates.
+ * The work belongs to the app, not the screen, and [KeepGoing] holds the phone awake
+ * for it, so an edit carries on while you use other apps.
  */
 class EditJob(app: Application) : AndroidViewModel(app) {
-    private val _state = MutableStateFlow<EditState>(EditState.Idle)
     val state: StateFlow<EditState> = _state
-    private var job: Job? = null
 
     /** The owner's answers to the quick questions, for the edit that's running. */
     private var answers = com.dawray.edity.style.EditAnswers()
@@ -76,13 +77,7 @@ class EditJob(app: Application) : AndroidViewModel(app) {
     fun start(clips: List<String>, styleId: String, kind: Kind? = null, answers: com.dawray.edity.style.EditAnswers = com.dawray.edity.style.EditAnswers()) {
         if (job?.isActive == true) return
         this.answers = answers
-        job = viewModelScope.launch {
-            _state.value = try {
-                EditState.Done(withContext(Dispatchers.Default) { run(clips, styleId, kind) })
-            } catch (e: Exception) {
-                EditState.Failed(e.message ?: "Something went wrong.")
-            }
-        }
+        launch { EditState.Done(run(clips, styleId, kind)) }
     }
 
     fun reset() {
@@ -90,20 +85,54 @@ class EditJob(app: Application) : AndroidViewModel(app) {
     }
 
     private fun report(step: Step, progress: Float, detail: String = EdiLines.progressJoke(step.ordinal)) {
+        // Stopped: the next step is where it ends.
+        if (job?.isActive == false) throw kotlinx.coroutines.CancellationException("Stopped")
         _state.value = EditState.Running(step, detail, progress)
+        KeepGoing.update(getApplication(), progress, detail)
+    }
+
+    private companion object {
+        /** Shared by the whole app, so closing the screen or the activity doesn't end an edit. */
+        val _state = MutableStateFlow<EditState>(EditState.Idle)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        var job: Job? = null
+    }
+
+    /** Gives up on the edit that's running. */
+    fun stop() {
+        runCatching { com.dawray.edity.transcribe.WhisperLib.stop(true) }
+        job?.cancel()
+        _state.value = EditState.Idle
+        KeepGoing.stop(getApplication())
+    }
+
+    private fun launch(work: suspend () -> EditState) {
+        val app = getApplication<Application>()
+        val before = job
+        _state.value = EditState.Running(Step.entries.first(), EdiLines.progressJoke(0), 0f)
+        KeepGoing.start(app, "Editing your video")
+        job = scope.launch {
+            // One you just stopped may need a moment to let go of the speech model.
+            before?.join()
+            val end = try {
+                com.dawray.edity.transcribe.WhisperLib.stop(false)
+                withContext(Dispatchers.Default) { work() }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                EditState.Failed(e.message ?: "Something went wrong.")
+            }
+            if (!isActive) return@launch
+            _state.value = end
+            KeepGoing.finish(app, if (end is EditState.Failed) "That edit didn't work" else "Your edit is ready", if (end is EditState.Failed) end.message else "Tap to have a look.")
+        }
     }
 
     /** Finds the best [count] short clips in one long video and edits each one in your style. */
     fun startClips(video: String, count: Int = 3, answers: com.dawray.edity.style.EditAnswers = com.dawray.edity.style.EditAnswers()) {
         if (job?.isActive == true) return
         this.answers = answers
-        job = viewModelScope.launch {
-            _state.value = try {
-                withContext(Dispatchers.Default) { runClips(video, count) }
-            } catch (e: Exception) {
-                EditState.Failed(e.message ?: "Something went wrong.")
-            }
-        }
+        launch { runClips(video, count) }
     }
 
     /** What every edit needs first: the speech model, your style, and every word heard. */
@@ -170,7 +199,8 @@ class EditJob(app: Application) : AndroidViewModel(app) {
                 val samples = AudioDecoder.decode(ctx, Uri.parse(source.uri))
                 audio[source.id] = samples
                 levels[source.id] = Speech.levels(samples, 16_000)
-                val heard = whisper.words(source.id, samples)
+                val line = if (sources.size == 1) "Listening to every word…" else "Listening to clip ${i + 1} of ${sources.size}…"
+                val heard = whisper.words(source.id, samples) { p -> report(Step.Transcribe, base + share * (i + 0.85f * p), line) }
                 val full = whisper.fillGaps(source.id, samples, heard) {
                     report(Step.Transcribe, base + share * (i + 0.85f), "Checking a part you said twice…")
                 }

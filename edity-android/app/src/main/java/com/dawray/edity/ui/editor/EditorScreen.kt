@@ -795,6 +795,13 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
         ) { g -> sheet = null; state.commit(state.committed.copy(grade = g)) }
         Sheet.Filters -> FilterSheet(
             initial = state.committed.grade,
+            frame = androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null) {
+                val plan = state.committed
+                val at = TimelineOps.positionAt(plan, state.time)
+                val clip = plan.segments.getOrNull(at.index) ?: return@produceState
+                val uri = plan.sources.firstOrNull { it.id == clip.src }?.uri ?: return@produceState
+                value = cache.frame(uri, clip.`in` + at.offset)
+            }.value,
             onChange = { g -> state.preview(state.committed.copy(grade = g)) },
         ) { g -> sheet = null; state.commit(state.committed.copy(grade = g)) }
         Sheet.Captions -> CaptionsSheet(

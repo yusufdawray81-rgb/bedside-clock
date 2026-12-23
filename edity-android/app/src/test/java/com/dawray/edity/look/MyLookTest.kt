@@ -30,6 +30,7 @@ class MyLookTest {
     }
 
     @Test fun titleComesFromTheHook() {
+        assertEquals("the habits that changed my whole year", TitleWriter.write(say("Here are the three habits that changed my whole year and you should start with the first one."))?.first)
         fun title(s: String, ai: String? = null) = TitleWriter.write(say(s), ai)?.first
         assertEquals("the 2027 non-negotiables", title("Here are the three non-negotiables for 2027. Pray your five."))
         assertEquals("how to wake up early", title("So today I'm going to show you how to wake up early. First, sleep."))
@@ -66,7 +67,7 @@ class MyLookTest {
                 "Make dhikr in the morning and evening. Spend one hour a day building something. Follow me for more tips and tricks.",
         )
         val plan = Clusters.plan(words, words.last().end + 0.2, TitleWriter.hookEnd(words, 60.0))
-        assertEquals(listOf("mosque interior", "quran book", "prayer beads", "laptop desk"), plan.map { it.queries.first() })
+        assertEquals(listOf("mosque interior", "open quran", "prayer beads", "desk workspace"), plan.map { it.queries.first() })
         assertTrue(plan.all { it.at.size in 2..3 && it.at.zipWithNext().all { (a, b) -> b - a >= 0.3 } && it.at.last() < it.end - 0.3 })
         assertTrue(plan.take(3).all { it.sacred })
         assertFalse(plan.last().sacred)
