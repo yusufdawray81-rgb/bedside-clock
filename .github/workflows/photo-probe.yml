@@ -14,4 +14,4 @@ jobs:
         shard: [0,1]
     steps:
       - uses: actions/checkout@v4
-      - run: pip install pillow && python edity-android/ci/photos/probe.py ${{ matrix.shard }} 2 edity-android/ci/photos/topics.txt dumbbells,code,bed,alarm,social,phone,laptop,camera,sunrise,night
+      - run: pip install pillow && python edity-android/ci/photos/probe.py ${{ matrix.shard }} 2 edity-android/ci/photos/topics.txt none
