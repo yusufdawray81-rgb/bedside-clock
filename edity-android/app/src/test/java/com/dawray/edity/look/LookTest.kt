@@ -117,6 +117,16 @@ class LookTest {
     }
 }
 
+class TitleClipTest {
+    private fun title(said: String) = TitleWriter.write(said.split(" ").mapIndexed { i, w -> TimedWord(w, i * 0.3, i * 0.3 + 0.25, false, i) })!!.first
+
+    @Test fun titlesAreNeverHalfAThought() {
+        assertEquals("the habits that changed my whole year", title("Here are the three habits that changed my whole year."))
+        assertEquals("i quit my phone for 7 days", title("I quit my phone for 7 days."))
+        assertEquals("i quit my phone", title("I quit my phone for seven days and then everything about my life changed."))
+    }
+}
+
 class LookBuilderTest {
     @Test fun buildsAFullLookOffline() {
         val rate = LookBuilder.SAMPLE_RATE

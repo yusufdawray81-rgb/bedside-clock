@@ -77,7 +77,9 @@ object CaptionReader {
         // Captions keep changing; text that never changes (a username, a logo) isn't captions.
         val (_, best) = bands.filter { (_, ls) ->
             val said = ls.map { it.content.lowercase() }.filter { it.isNotBlank() }
-            said.isEmpty() || said.distinct().size * 2 >= said.size
+            val different = said.distinct().size
+            // Phrases that stay up a second or more are read several times each, so count how many there are too.
+            said.isEmpty() || different * 2 >= said.size || (different >= 4 && different * 7 >= said.size)
         }.maxByOrNull { (_, ls) -> ls.map { it.frame }.distinct().size } ?: return null
         val frames = best.map { it.frame }.distinct().size
         if (frames < 3 || frames < framesRead * 0.25) return null

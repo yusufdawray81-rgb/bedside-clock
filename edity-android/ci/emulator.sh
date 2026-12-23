@@ -17,7 +17,7 @@ adb shell mkdir -p /data/local/tmp/edity
 adb push "$FIXTURES/raw.mp4" "$FIXTURES/reference.mp4" /data/local/tmp/edity/
 adb shell chmod -R a+rX /data/local/tmp/edity
 adb logcat -c
-timeout 1500 adb shell am instrument -w com.dawray.edity.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/tests.txt"
+timeout 2100 adb shell am instrument -w com.dawray.edity.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/tests.txt"
 adb pull /sdcard/Android/data/com.dawray.edity.app/files "$out/" || true
 
 # The app itself: open it, look at each tab, then open the edit that was just made.
@@ -38,7 +38,7 @@ for m in re.finditer(r"<node[^>]*>", sys.stdin.read()):
 tap "Start editing"; shot app-2-home 4
 tap "AI editing"; shot app-3-ai 4
 tap "Normal editing"; shot app-4-normal 4
-tap "Carry on with"; shot app-5-editor 10
+tap "Carry on with"; sleep 8; tap "Play"; shot app-5-editor 3; tap "Pause"
 tap "Captions"; shot app-6-captions 4
 adb logcat -d > "$out/logcat.txt"
 

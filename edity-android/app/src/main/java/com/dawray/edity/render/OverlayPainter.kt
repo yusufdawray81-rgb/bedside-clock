@@ -330,9 +330,9 @@ class OverlayPainter(
         // A one-line title shrinks a little before it breaks onto a second line.
         if (style?.lines == 1) {
             val w = fill.measureText(text)
-            if (w > maxWidth) fill.textSize *= maxOf(maxWidth / w, 0.72f)
+            if (w > maxWidth) fill.textSize *= maxOf(maxWidth / w * 0.99f, 0.72f)
         }
-        val lines = wrap(text, maxWidth)
+        val lines = balanced(text, maxWidth)
         val lineH = fill.textSize * 1.2f
         val padX = width * 0.04f
         val padY = width * 0.025f
@@ -368,6 +368,16 @@ class OverlayPainter(
         fill.typeface = typeface
         stroke.typeface = typeface
         canvas.restore()
+    }
+
+    /** Two lines of about the same length, so a title never leaves one word alone underneath. */
+    private fun balanced(text: String, maxWidth: Float): List<String> {
+        val lines = wrap(text, maxWidth)
+        if (lines.size != 2) return lines
+        val words = text.split(" ")
+        return (1 until words.size)
+            .map { listOf(words.take(it).joinToString(" "), words.drop(it).joinToString(" ")) }
+            .minBy { pair -> pair.maxOf { fill.measureText(it) } }
     }
 
     private fun wrap(text: String, maxWidth: Float): List<String> {

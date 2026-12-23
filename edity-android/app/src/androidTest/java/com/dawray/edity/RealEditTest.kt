@@ -45,7 +45,7 @@ class RealEditTest {
 
     @Test
     fun editsAndExports() {
-        SettingsStore(app).prefs.speechQuality = SpeechQuality.Fast
+        SettingsStore(app).prefs.speechQuality = SpeechQuality.Best
         val raw = fixture("raw.mp4")
         lateinit var job: EditJob
         inst.runOnMainSync {
@@ -53,10 +53,10 @@ class RealEditTest {
             job.start(listOf(Uri.fromFile(raw).toString()), "", Kind.Talking)
         }
         var last = ""
-        val end = System.currentTimeMillis() + 15 * 60_000
+        val end = System.currentTimeMillis() + 25 * 60_000
         while (System.currentTimeMillis() < end) {
             val s = job.state.value
-            if (s is EditState.Running && s.detail != last) say("${(s.progress * 100).toInt()}% ${s.detail}").also { last = s.detail }
+            if (s is EditState.Running && s.detail != last && !s.detail.endsWith("%")) say("${(s.progress * 100).toInt()}% ${s.detail}").also { last = s.detail }
             if (s is EditState.Done || s is EditState.Failed) break
             Thread.sleep(200)
         }
@@ -73,12 +73,13 @@ class RealEditTest {
         assertTrue("pauses were cut", plan.duration < plan.sources.first().duration * 0.85)
 
         val dir = projects.dir(id)
+        val before = System.currentTimeMillis()
         val uri = runBlocking { Exporter(app).export(BedRenderer(app).render(plan, dir), dir, ExportFps.Fps60) { } }
         val file = File(out, "export.mp4")
         app.contentResolver.openInputStream(uri)!!.use { i -> file.outputStream().use { i.copyTo(it) } }
         val r = MediaMetadataRetriever().apply { setDataSource(file.path) }
         val seconds = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() / 1000.0
-        say("export ${seconds}s, ${file.length() / 1024} KB")
+        say("export took ${(System.currentTimeMillis() - before) / 1000}s: ${seconds}s, ${file.length() / 1024} KB")
         assertTrue("export is ${seconds}s, plan is ${plan.duration}s", abs(seconds - plan.duration) < 0.4)
         val x = MediaExtractor().apply { setDataSource(file.path) }
         val formats = (0 until x.trackCount).map { x.getTrackFormat(it) }
@@ -91,6 +92,8 @@ class RealEditTest {
     fun studiesAReference() {
         val stats = RefAnalyzer(app).analyse(fixture("reference.mp4")) { }
         File(out, "reference.txt").writeText(stats.toString())
-        say("reference: $stats")
+        say("reference: ${stats.cuts.size} cuts ${stats.cuts}, captions at ${stats.captionY} ${stats.caption}")
+        assertEquals(7, stats.cuts.size)
+        assertEquals(0.745, stats.captionY!!, 0.02)
     }
 }

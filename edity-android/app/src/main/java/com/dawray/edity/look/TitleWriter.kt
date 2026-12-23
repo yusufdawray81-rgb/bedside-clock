@@ -15,6 +15,7 @@ object TitleWriter {
         "a", "an", "the", "to", "of", "for", "in", "on", "at", "by", "with", "from", "and", "or", "but", "my", "your", "is", "are", "was", "that", "this", "these",
         "it", "i", "you", "we", "they", "because", "if", "when", "so", "as", "be", "will", "can", "every",
     )
+    private val joins = setOf("that", "because", "when", "before", "after", "and", "but", "so", "for", "with", "from", "while", "if", "in", "on", "at", "by")
     private val small = dangling + setOf("here", "there", "what", "how", "why", "do", "does", "did", "not", "just", "going", "want", "about", "his", "her", "our", "their", "me", "all")
 
     /** The opening sentence: up to the first full stop, but at least three words and at most fourteen. */
@@ -91,16 +92,16 @@ object TitleWriter {
     private fun trimmed(words: List<String>): String? =
         clip(words.dropWhile { it.lowercase() in openers }).takeIf { it.split(" ").size >= 2 }
 
-    /** Up to six words and one line wide, not left hanging. */
+    /** Up to six words and one line wide, or a word or two more when that finishes the sentence. Never left hanging. */
     private fun clip(words: List<String>): String {
+        if (words.size <= 8 && words.joinToString(" ").length <= 40) return words.dropLastWhile { it.lowercase() in dangling }.joinToString(" ")
         var out = words.take(6)
         while (out.size > 3 && out.joinToString(" ").length > 32) out = out.dropLast(1)
+        // Cut short: stop before the last "that", "for" or "before", so it isn't half a thought ("...changed my whole").
+        val join = out.indexOfLast { it.lowercase() in joins }
+        if (join >= 3) return out.take(join).dropLastWhile { it.lowercase() in dangling }.joinToString(" ")
         // "for 7" needs its "days".
-        fun number(s: String) = s.lowercase() in counts || s.toIntOrNull() != null
-        if (out.size < words.size && number(out.last())) {
-            val whole = words.take(out.size + 1)
-            out = if (whole.joinToString(" ").length <= 32) whole else out.dropLast(1)
-        }
+        if (out.last().lowercase() in counts || out.last().toIntOrNull() != null) out = words.take(out.size + 1)
         while (out.size > 1 && out.last().lowercase() in dangling) out = out.dropLast(1)
         return out.joinToString(" ")
     }
