@@ -4,7 +4,7 @@ set -uo pipefail
 out=$1; mkdir -p "$out"
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
 export ANDROID_AVD_HOME="$HOME/avd"; mkdir -p "$ANDROID_AVD_HOME"
-image="system-images;android-34;google_apis;x86_64"
+image="system-images;android-${API:-34};google_apis;x86_64"
 yes | sdkmanager "$image" emulator platform-tools > /dev/null
 echo no | avdmanager create avd -n edity -k "$image" -d pixel_6 --force
 emulator -avd edity -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 6144 -cores 4 > "$out/emulator.log" 2>&1 &
@@ -17,7 +17,7 @@ adb shell mkdir -p /data/local/tmp/edity
 adb push "$FIXTURES/raw.mp4" "$FIXTURES/reference.mp4" /data/local/tmp/edity/
 adb shell chmod -R a+rX /data/local/tmp/edity
 adb logcat -c
-timeout 2100 adb shell am instrument -w com.dawray.edity.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/tests.txt"
+[ -n "${QUICK:-}" ] || timeout 2100 adb shell am instrument -w com.dawray.edity.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/tests.txt"
 adb pull /sdcard/Android/data/com.dawray.edity.app/files "$out/" || true
 
 # The app itself: open it, look at each tab, then open the edit that was just made.
@@ -36,6 +36,11 @@ for m in re.finditer(r"<node[^>]*>", sys.stdin.read()):
   [ -n "${x:-}" ] && adb shell input tap "$x" "$y"
 }
 tap "Start editing"; shot app-2-home 4
+if [ -n "${QUICK:-}" ]; then
+  . ci/pick.sh; adb logcat -d > "$out/logcat.txt"
+  echo "PICTURE pick"; base64 -w 0 "$out/pick.jpg"; echo; echo END
+  grep -E -A25 "FATAL EXCEPTION|ANR in com.dawray" "$out/logcat.txt" | head -80; exit 0
+fi
 tap "AI editing"; shot app-3-ai 4
 tap "Normal editing"; shot app-4-normal 4
 tap "Carry on with"; sleep 8; tap "Play"; shot app-5-editor 3; tap "Pause"
@@ -58,6 +63,7 @@ adb shell cmd statusbar collapse; sleep 1; adb shell am start -n com.dawray.edit
 for _ in $(seq 1 30); do sleep 5; adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -qE "in your gallery|export didn" && break; done
 shot app-8-exported 1
 tap "Back to editing"; shot app-9-back 4
+. ci/pick.sh
 adb logcat -d > "$out/logcat.txt"
 
 # Text and small pictures in the log, so a run can be read without downloading anything.
@@ -69,5 +75,6 @@ ffmpeg -v error -y -i "$out/files/export.mp4" -vf "fps=2,scale=216:-1,tile=8x5" 
 ffmpeg -v error -y -pattern_type glob -i "$out/app-*.png" -vf "scale=270:-1,tile=9x1" -frames:v 1 -q:v 4 "$out/app.jpg" && picture app "$out/app.jpg"
 ffmpeg -v error -y -i "$out/files/speed.mp4" -vf "fps=4,scale=150:-1,tile=11x2" -frames:v 1 -q:v 5 "$out/speed.jpg" && picture speed "$out/speed.jpg"
 ffmpeg -v error -y -pattern_type glob -i "$out/edit-*.png" -vf "scale=300:-1,tile=9x1" -frames:v 1 -q:v 4 "$out/edit.jpg" && picture edit "$out/edit.jpg"
+picture pick "$out/pick.jpg"
 grep -E "FATAL EXCEPTION|ANR in com.dawray" "$out/logcat.txt" && exit 1
 grep -q "^OK (" "$out/tests.txt"
