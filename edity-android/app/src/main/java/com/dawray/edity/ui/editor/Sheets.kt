@@ -127,7 +127,7 @@ fun ExportSheet(state: EditorState, onDismiss: () -> Unit) {
                     Spacer(Modifier.height(20.dp))
                     GoldBar(s.progress)
                     Spacer(Modifier.height(12.dp))
-                    Text("Keep Edity open until it's done.", style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted)
+                    Text("You can use other apps. I'll tell you when it's done.", style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted)
                 }
                 is ExportStep.Done -> {
                     Edi(size = 120.dp)

@@ -51,7 +51,14 @@ class StockPhotos(
         /** What goes on the layer, and what to paste in your caption for CC BY pictures. */
         val credit: String
             get() = if (needsCredit) "Photo by ${author.ifBlank { "unknown" }}, $license, via $source"
-            else "Photo: ${author.ifBlank { source }} (${license.lowercase()})"
+            else "Photo by ${tidy(author).ifBlank { source }}, $license"
+
+        /** "Photo by Jo Bell jobell_22 on Unsplash" is Jo Bell. Only for photos that ask for no credit: the rest keep the name as given. */
+        private fun tidy(name: String): String {
+            val words = name.removePrefix("Photo by ").removeSuffix(" on Unsplash").trim().split(Regex("\\s+")).filterNot { it.startsWith("(@") }
+            val handle = words.last()
+            return (if (words.size >= 3 && (handle.first().isLowerCase() || handle.any { it.isDigit() || it == '_' })) words.dropLast(1) else words).joinToString(" ")
+        }
     }
 
     /**

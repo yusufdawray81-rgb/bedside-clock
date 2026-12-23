@@ -214,6 +214,16 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
         player.setMediaItems(committed.segments.indices.map { segmentItem(committed, it) }, pos.index, (TimelineOps.sourceTime(committed, pos) * 1000).toLong())
         player.prepare()
     }
+    // Leaving the app stops the video, and coming back draws the paused picture again.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, player) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) player.pause()
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_START && player.mediaItemCount > 0) player.seekTo(player.currentMediaItemIndex, player.currentPosition)
+        }
+        lifecycle.addObserver(o)
+        onDispose { lifecycle.removeObserver(o) }
+    }
     val liveGrade = remember(projectId) { LiveGradeEffect().also { player.setVideoEffects(listOf<Effect>(it)) } }
     LaunchedEffect(state.plan.grade) {
         liveGrade.matrix = ColorGrade.columnMajor(state.plan.grade)
@@ -1084,7 +1094,8 @@ private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, o
             ) {
                 AndroidView(
                     factory = { ctx ->
-                        PlayerView(ctx).apply {
+                        // A texture, not a surface: it zooms and moves together with the captions, and keeps its picture when the preview changes size.
+                        (android.view.LayoutInflater.from(ctx).inflate(com.dawray.edity.R.layout.preview_player, null) as PlayerView).apply {
                             this.player = player
                             useController = false
                             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM

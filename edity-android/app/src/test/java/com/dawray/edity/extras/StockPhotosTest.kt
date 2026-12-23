@@ -56,7 +56,11 @@ class StockPhotosTest {
         assertEquals("Ann & Bo", p.author)
         assertEquals("https://upload.wikimedia.org/thumb/b.jpg/330px-b.jpg", p.thumbUrl)
         assertFalse(p.needsCredit)
-        assertEquals("Photo: Ann & Bo (cc0)", p.credit)
+        assertEquals("Photo by Ann & Bo, CC0", p.credit)
+        assertEquals("Photo by Jazmin Quaynor, CC0", p.copy(author = "Jazmin Quaynor jazminantoinette").credit)
+        assertEquals("Photo by Karsten Würth, CC0", p.copy(author = "Karsten Würth (@inf1783) inf1783").credit)
+        assertEquals("Photo by Fabrizio Verrecchia, CC0", p.copy(author = "Photo by Fabrizio Verrecchia on Unsplash").credit)
+        assertEquals("Photo by ${p.source}, CC0", p.copy(author = "").credit)
     }
 
     @Test fun picturesShapedLikeTheBoxComeFirst() {
