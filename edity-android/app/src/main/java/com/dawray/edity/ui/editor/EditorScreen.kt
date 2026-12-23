@@ -1105,9 +1105,10 @@ private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, o
                             useController = false
                             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                             // A paused picture is only drawn once, so draw it again to fit when the preview settles at a new size.
+                            // Twice: the first frame after a resize still lands in a buffer of the old size, which leaves a black strip.
                             val redraw = Runnable { player.redraw() }
                             addOnLayoutChangeListener { v, l, t, r, b, ol, ot, or, ob ->
-                                if (r - l != or - ol || b - t != ob - ot) { v.removeCallbacks(redraw); v.postDelayed(redraw, 120) }
+                                if (r - l != or - ol || b - t != ob - ot) { v.removeCallbacks(redraw); v.postDelayed(redraw, 120); v.postDelayed(redraw, 600) }
                             }
                             setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                         }
