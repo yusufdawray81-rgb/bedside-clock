@@ -3,11 +3,13 @@
 set -uo pipefail
 out=$1; mkdir -p "$out"
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+export ANDROID_AVD_HOME="$HOME/avd"; mkdir -p "$ANDROID_AVD_HOME"
 image="system-images;android-34;google_apis;x86_64"
 yes | sdkmanager "$image" emulator platform-tools > /dev/null
 echo no | avdmanager create avd -n edity -k "$image" -d pixel_6 --force
-emulator -avd edity -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 6144 -cores 4 -partition-size 8192 > "$out/emulator.log" 2>&1 &
-timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || exit 1
+emulator -avd edity -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 6144 -cores 4 > "$out/emulator.log" 2>&1 &
+sleep 15; cat "$out/emulator.log"
+timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { cat "$out/emulator.log"; exit 1; }
 adb shell settings put global window_animation_scale 0
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk || exit 1
 adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk || exit 1
@@ -39,5 +41,12 @@ tap "Normal editing"; shot app-4-normal 4
 tap "Carry on with"; shot app-5-editor 10
 tap "Captions"; shot app-6-captions 4
 adb logcat -d > "$out/logcat.txt"
+
+# Text and small pictures in the log, so a run can be read without downloading anything.
+cat "$out"/files/report.txt
+grep -E -A12 "FATAL EXCEPTION|ANR in com.dawray" "$out/logcat.txt" | head -60
+picture() { echo "PICTURE $1"; base64 -w 0 "$2"; echo; echo "END"; }
+ffmpeg -v error -y -i "$out/files/export.mp4" -vf "fps=2,scale=216:-1,tile=8x5" -frames:v 1 -q:v 5 "$out/export.jpg" && picture export "$out/export.jpg"
+ffmpeg -v error -y -pattern_type glob -i "$out/app-*.png" -vf "scale=324:-1,tile=6x1" -frames:v 1 -q:v 4 "$out/app.jpg" && picture app "$out/app.jpg"
 grep -E "FATAL EXCEPTION|ANR in com.dawray" "$out/logcat.txt" && exit 1
 grep -q "^OK (" "$out/tests.txt"

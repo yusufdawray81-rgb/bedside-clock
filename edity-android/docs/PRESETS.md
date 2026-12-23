@@ -25,7 +25,7 @@ pickers and the AI editor both read it.
   `Apache-2.0.txt`), as both licences ask. Apache 2.0: Luckiest Guy, Permanent
   Marker. OFL 1.1: all the others (Anton, Archivo Black, Bangers, Bebas Neue,
   Bungee, Caveat, Inter, Lilita One, Montserrat, Nunito, Oswald, Pacifico,
-  Playfair Display, Poppins, Righteous, Titan One). OFL and Apache both allow
+  Playfair Display, Poppins, Righteous, Tinos, Titan One). OFL and Apache both allow
   bundling in an app and using the fonts in videos; OFL only forbids selling the
   font files on their own.
 
@@ -64,5 +64,5 @@ size, and every one of them can be tuned.
 
 - One video stream plays at a time, so a true cross-dissolve (two shots mixed)
   isn't possible yet: "Dissolve" is a soft half-dip through dark.
-- Inter ships as a fixed ExtraBold (no variable Inter was reachable); Montserrat
-  stays the variable font.
+- Inter and Montserrat are variable fonts, so any weight works; the others ship
+  one weight each.
