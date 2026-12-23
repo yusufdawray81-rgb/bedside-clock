@@ -440,13 +440,14 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                     }) { state.edi(if (found > 0) "$found um${if (found == 1) "" else "s"} gone. You sound sharp." else "No ums found. Smooth talker.", 4) }
                 }
                 "clean_sound" -> cleanSound()
+                "photos" -> sheet = Sheet.Photos(null)
                 "title" -> {
                     val next = if (c.value.isBlank()) null else EdiActions.apply(state.committed, c, profile)
                     if (next != null) {
                         state.commit(next)
                         state.edi("New title: ${next.hook?.text}", 4)
                     } else if (c.value.isBlank()) {
-                        sheet = Sheet.Text(null)
+                        sheet = Sheet.Title
                     } else {
                         say("A title needs 3 to 8 words.")
                     }
@@ -928,6 +929,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
             onAsk = { askEdi(it) },
             onCaptions = { openCaptions() },
             onTitle = { sheet = Sheet.Title },
+            onPhotos = { sheet = Sheet.Photos(null) },
             onDismiss = { if (sheet == Sheet.Buddy) sheet = null },
         )
         else -> {}

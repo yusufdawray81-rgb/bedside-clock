@@ -70,7 +70,7 @@ class EditTools(private val context: Context) {
         val heard = captions(plan, { p, line -> onProgress(p * 0.5f, line) }, turnOn = false)
         val timeline = com.dawray.edity.look.Timeline(heard)
         val words = timeline.words()
-        if (words.isEmpty()) throw IllegalStateException("I can't hear anyone talking. Search for photos below instead.")
+        if (words.isEmpty()) throw IllegalStateException("I can't hear anyone talking. Tap Photos to search for some instead.")
         onProgress(0.55f, "Looking for a spot that's clear of your face…")
         val (outW, outH) = if (plan.aspect == "16:9") 1920 to 1080 else 1080 to 1920
         val faces = plan.sources.filter { s -> plan.segments.any { it.src == s.id } }.take(4).mapNotNull { s ->
@@ -87,12 +87,12 @@ class EditTools(private val context: Context) {
         val wanted = com.dawray.edity.extras.Clusters.plan(words, timeline.duration, plan.hook?.end ?: 0.0, 3, emptyList(), most, timeline.segmentStarts)
             .filter { c -> plan.overlays.none { it.t < c.end && it.t + it.d > c.at.first() } }
         if (wanted.isEmpty()) {
-            throw IllegalStateException(if (plan.overlays.isEmpty()) "Nothing you said has an obvious picture. Search for one below." else "Every sentence that suits a photo already has one.")
+            throw IllegalStateException(if (plan.overlays.isEmpty()) "Nothing you said has an obvious picture. Tap Photos to search for one." else "Every sentence that suits a photo already has one.")
         }
         val found = com.dawray.edity.extras.PhotoFinder(context).fetch(
             wanted, dir, (width * outW * 1.5).toInt(), (height * outH * 1.5).toInt(), System.currentTimeMillis(), plan.overlays.map { it.creditUrl }.toSet(),
         ) { p, line -> onProgress(0.6f + 0.38f * p, line) }
-        if (found.isEmpty()) throw IllegalStateException("I couldn't find good photos for this one. Search for some below.")
+        if (found.isEmpty()) throw IllegalStateException("I couldn't find good photos for this one. Tap Photos to search for some.")
         var next = heard
         for (g in found) {
             next = PhotoOps.addTimed(next, g.photos.map { NewPhoto(it.file, it.url, it.credit, it.creditUrl, it.pick.query) }, g.plan.at, g.plan.end, face)

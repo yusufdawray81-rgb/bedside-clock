@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -84,6 +85,7 @@ fun BuddySheet(
     onCleanSound: () -> Unit,
     onCaptions: () -> Unit,
     onTitle: () -> Unit,
+    onPhotos: () -> Unit,
     onAsk: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -99,7 +101,8 @@ fun BuddySheet(
         BuddyJob("Remove pauses", "Cut the quiet gaps between sentences", Icons.Rounded.ContentCut, onRemovePauses),
         BuddyJob("Clean up my sound", "Less hiss, steady loud voice", Icons.Rounded.GraphicEq, onCleanSound),
         BuddyJob(if (plan.captions == null) "Add captions" else "Edit captions", "Words on screen, made on your phone", Icons.Rounded.ClosedCaption, onCaptions),
-        BuddyJob("Add a title", "Big text in the first seconds", Icons.Rounded.TextFields, onTitle),
+        BuddyJob("Find photos", "Real ones from the web that match your words", Icons.Rounded.PhotoLibrary, onPhotos),
+        BuddyJob(if (plan.hook == null) "Add a title" else "Change the title", "Big text in the first seconds", Icons.Rounded.TextFields, onTitle),
     )
     EditySheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding().imePadding()) {
