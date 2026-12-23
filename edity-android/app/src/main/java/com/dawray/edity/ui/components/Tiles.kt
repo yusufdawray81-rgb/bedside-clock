@@ -70,6 +70,29 @@ fun rememberFileImage(file: File?): ImageBitmap? {
     return image
 }
 
+/** Small versions of pictures, kept while the app is open so rows of them scroll without a flash. */
+private val small = android.util.LruCache<String, ImageBitmap>(160)
+
+/** A picture file at thumbnail size. */
+@Composable
+fun rememberSmallImage(file: File?, side: Int = 240): ImageBitmap? {
+    val k = "${file?.path}@$side@${file?.lastModified()}"
+    val image by produceState(small.get(k), k) {
+        if (value == null && file != null) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(file.path, o)
+                    var s = 1
+                    while (minOf(o.outWidth, o.outHeight) / (s * 2) >= side) s *= 2
+                    BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = s })?.asImageBitmap()
+                }.getOrNull()
+            }?.also { small.put(k, it) }
+        }
+    }
+    return image
+}
+
 /** A 9:16 cover with rounded corners, or a plain tile while there's no picture. */
 @Composable
 fun Cover(file: File?, modifier: Modifier = Modifier) {

@@ -47,21 +47,34 @@ object Framing {
     }
 
     /** The zooms for a whole video, one per shot that isn't the plain wide frame. */
-    fun plan(style: FramingStyle, cuts: List<Double>, phrases: List<Double>, duration: Double, hookEnd: Double, anchor: Pair<Double, Double>): List<Zoom> {
+    fun plan(style: FramingStyle, cuts: List<Double>, phrases: List<Double>, duration: Double, hookEnd: Double, anchor: Pair<Double, Double>,
+        /** Where the eyes are in one shot, if known: people move between takes, and the next shot should pull them back to the same spot. */
+        eyesIn: ((Double, Double) -> Pair<Double, Double>?)? = null,
+    ): List<Zoom> {
         val starts = shots(cuts, phrases, duration, style.shot.coerceIn(0.8, 12.0))
         val scales = style.scales.map { it.coerceIn(1.0, 1.4) }.ifEmpty { listOf(1.0) }
         return starts.mapIndexedNotNull { i, s ->
             val d = (starts.getOrNull(i + 1) ?: duration) - s
             val scale = scales[i % scales.size]
+            val eyes = eyesIn?.invoke(s, s + d) ?: anchor
+            val off = maxOf(kotlin.math.abs(eyes.first - anchor.first), kotlin.math.abs(eyes.second - anchor.second))
             when {
                 d < 0.05 -> null
                 // The hook builds: the first shot creeps from wide, so there's movement from frame one.
                 i == 0 && style.pushOpening && hookEnd > 0 ->
-                    Zoom(t = r(s), d = r(d), scale = r(1.0 + (scales.max() - 1.0) * 0.5), cx = anchor.first, cy = anchor.second, ease = Zooms.PUSH, from = 1.0)
-                scale < 1.01 -> null
-                else -> Zoom(t = r(s), d = r(d), scale = scale, cx = anchor.first, cy = anchor.second, ease = Zooms.CUT)
+                    Zoom(t = r(s), d = r(d), scale = r(1.0 + (scales.max() - 1.0) * 0.5), cx = r(eyes.first), cy = r(eyes.second), ease = Zooms.PUSH, from = 1.0)
+                // The whole picture can't slide, so a wide shot that sits off comes in a touch to make room.
+                scale < 1.01 -> if (off < 0.018) null else held(s, d, (1.0 + off * 1.6).coerceAtMost(1.1), eyes, anchor)
+                else -> held(s, d, scale, eyes, anchor)
             }
         }
+    }
+
+    /** A shot at [scale] that lands the [eyes] on [target], as near as the edges of the picture allow. */
+    private fun held(t: Double, d: Double, scale: Double, eyes: Pair<Double, Double>, target: Pair<Double, Double>): Zoom {
+        // Zooming about c puts a point e at c + (e - c) * scale; this is the c that puts the eyes on the target.
+        fun about(e: Double, to: Double) = ((to - e * scale) / (1 - scale)).coerceIn(0.0, 1.0)
+        return Zoom(t = r(t), d = r(d), scale = r(scale), cx = r(about(eyes.first, target.first)), cy = r(about(eyes.second, target.second)), ease = Zooms.CUT)
     }
 
     private fun r(x: Double) = Math.round(x * 1000) / 1000.0

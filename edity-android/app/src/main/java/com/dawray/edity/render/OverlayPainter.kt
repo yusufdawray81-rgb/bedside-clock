@@ -30,7 +30,29 @@ class OverlayPainter(
     private val plan: EditPlan,
     private val dir: File? = null,
     private val layerPainter: LayerPainter = LayerPainter(context, dir),
+    /** Photos already opened. The preview hands the same map to every new painter, so dragging doesn't re-read files. */
+    private val photos: MutableMap<String, Bitmap?> = mutableMapOf(),
 ) {
+    /** Where the title and the caption were last drawn, or null when they weren't. For tapping them in the preview. */
+    var titleRect: RectF? = null
+        private set
+    var captionRect: RectF? = null
+        private set
+
+    /** The first word (its place in plan.words) of the caption showing at [t]. */
+    fun captionAt(t: Double): Int? = Captions.at(groups, t)?.words?.first()?.index
+
+    /** The photo showing at [t] under a point, as its place in plan.overlays. */
+    fun photoAt(t: Double, px: Float, py: Float, width: Int, height: Int): Int? = plan.overlays.indices.lastOrNull { i ->
+        val o = plan.overlays[i]
+        t >= o.t && t < o.t + o.d && photoRect(o, width, height).contains(px, py)
+    }
+
+    fun photoRect(o: com.dawray.edity.plan.Overlay, width: Int, height: Int): RectF {
+        val (x, y, w, h) = o.box
+        return RectF((x * width).toFloat(), (y * height).toFloat(), ((x + w) * width).toFloat(), ((y + h) * height).toFloat())
+    }
+
     private val captionStyle = CaptionStyles.of(plan.captions)
     private val groups = if (plan.captions == null) emptyList() else Captions.forStyle(Timeline(plan).words(), captionStyle)
     private val captionsY = plan.captions?.y ?: 0.66
@@ -52,7 +74,6 @@ class OverlayPainter(
     private val photoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = WHITE; style = Paint.Style.STROKE }
     private val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BLACK }
-    private val photos = mutableMapOf<String, Bitmap?>()
 
     private fun photo(file: String): Bitmap? = photos.getOrPut(file) {
         dir?.let { d -> File(d, file).takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.path) } }
@@ -103,6 +124,8 @@ class OverlayPainter(
     fun layerBounds(layer: com.dawray.edity.plan.Layer, width: Int, height: Int): RectF = layerPainter.bounds(layer, width, height)
 
     fun draw(canvas: Canvas, t: Double, width: Int, height: Int) {
+        titleRect = null
+        captionRect = null
         for (o in activeOverlays(t)) drawPhoto(canvas, o, t, width, height)
         for (layer in plan.layers) if (t >= layer.start && t < layer.end) layerPainter.draw(canvas, layer, width, height)
         drawHook(canvas, t, width, height)
@@ -166,6 +189,7 @@ class OverlayPainter(
         val cy = ((activeOverlays(t).firstNotNullOfOrNull { it.captionY } ?: captionsY) * height).toFloat() + dy
         val lineH = textSize * 1.12f
         val firstBaseline = cy - lineH * (rows.size - 1) / 2f + textSize * 0.35f
+        captionRect = RectF((width - widest) / 2f - textSize * 0.4f, firstBaseline - textSize * 1.15f, (width + widest) / 2f + textSize * 0.4f, firstBaseline + lineH * (rows.size - 1) + textSize * 0.45f)
         val active = g.activeIndex(t)
         val shown = if (style.animation == "word") active else texts.size - 1
 
@@ -253,8 +277,7 @@ class OverlayPainter(
 
     private fun drawPhoto(canvas: Canvas, o: com.dawray.edity.plan.Overlay, t: Double, width: Int, height: Int) {
         val bmp = photo(o.file) ?: return
-        val (x, y, w, h) = o.box
-        val rect = RectF((x * width).toFloat(), (y * height).toFloat(), ((x + w) * width).toFloat(), ((y + h) * height).toFloat())
+        val rect = photoRect(o, width, height)
         val local = t - o.t
         // Pops in (grow from 80%), sits, then shrinks away at the end.
         val amount = when {
@@ -341,6 +364,7 @@ class OverlayPainter(
         val boxH = lineH * lines.size + padY * 2
         val top = (h.top * height).toFloat()
         val left = (width - boxW) / 2f
+        titleRect = RectF(left, top, left + boxW, top + boxH)
         val pop = Zooms.easeOutCubic((t - h.start) / POP_TIME)
         val scale = if (style?.animation == "none") 1f else (0.8 + 0.2 * pop).toFloat()
         canvas.save()

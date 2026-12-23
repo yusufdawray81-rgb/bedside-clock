@@ -208,6 +208,8 @@ data class Overlay(
     val tilt: Double = 0.0,
     /** "card" (white border, on its own) or "cluster" (borderless, several side by side). */
     val look: String = "card",
+    /** What was searched for, so swapping it starts from the same idea. */
+    val query: String = "",
 )
 
 @Serializable

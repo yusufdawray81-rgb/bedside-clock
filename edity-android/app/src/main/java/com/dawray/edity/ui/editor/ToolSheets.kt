@@ -190,7 +190,7 @@ fun SfxSheet(onDismiss: () -> Unit, onPreview: (String) -> Unit, onAdd: (String,
 fun AdjustSheet(initial: Grade, onChange: (Grade) -> Unit, onDone: (Grade) -> Unit) {
     var g by remember { mutableStateOf(initial) }
     fun set(next: Grade) { g = next; onChange(next) }
-    EditySheet(onDismissRequest = { onDone(g) }) {
+    EditySheet(onDismissRequest = { onDone(g) }, dim = false) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             SheetTitle("Adjust", "Changes the whole video.") { onDone(g) }
             LabeledSlider("Brightness", g.brightness.toFloat(), -1f..1f) { set(g.copy(brightness = it.toDouble())) }
@@ -207,7 +207,7 @@ fun AdjustSheet(initial: Grade, onChange: (Grade) -> Unit, onDone: (Grade) -> Un
 fun FilterSheet(initial: Grade, onChange: (Grade) -> Unit, onDone: (Grade) -> Unit) {
     var g by remember { mutableStateOf(initial) }
     fun set(next: Grade) { g = next; onChange(next) }
-    EditySheet(onDismissRequest = { onDone(g) }) {
+    EditySheet(onDismissRequest = { onDone(g) }, dim = false) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             SheetTitle("Filters") { onDone(g) }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -253,7 +253,7 @@ fun CaptionsSheet(
     val groups = remember(plan.words, plan.segments, plan.captions) { Captions.forStyle(Timeline(plan).words(), CaptionStyles.of(plan.captions)) }
     var editing by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var y by remember { mutableStateOf(plan.captions?.y ?: 0.66) }
-    EditySheet(onDismissRequest = onDismiss) {
+    EditySheet(onDismissRequest = onDismiss, dim = false) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             SheetTitle("Captions", onDone = onDismiss)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

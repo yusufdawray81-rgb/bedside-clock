@@ -141,6 +141,36 @@ object TimelineOps {
         return ripple(plan.copy(segments = list), oldEnd, (b - a) - (seg.out - seg.`in`))
     }
 
+    /**
+     * How close clip [i] is framed: 1.0 is the whole picture. Replaces the zooms inside
+     * that clip, and leaves the ones in other clips as they are.
+     */
+    fun frame(plan: EditPlan, i: Int, scale: Double): EditPlan {
+        val seg = plan.segments.getOrNull(i) ?: return plan
+        val from = starts(plan)[i]
+        val to = from + (seg.out - seg.`in`)
+        // Hold on to the same point (the eyes) the other zooms do.
+        val like = plan.zooms.minByOrNull { kotlin.math.abs(it.t - from) }
+        val kept = plan.zooms.flatMap { z ->
+            val end = z.t + z.d
+            if (end <= from + 1e-6 || z.t >= to - 1e-6) listOf(z)
+            else listOfNotNull(
+                z.copy(d = from - z.t).takeIf { it.d > 0.05 },
+                z.copy(t = to, d = end - to).takeIf { it.d > 0.05 },
+            )
+        }
+        val mine = if (scale < 1.01) emptyList() else listOf(
+            com.dawray.edity.plan.Zoom(t = from, d = to - from, scale = scale, cx = like?.cx ?: 0.5, cy = like?.cy ?: 0.35, ease = com.dawray.edity.look.Zooms.CUT),
+        )
+        return plan.copy(zooms = (kept + mine).sortedBy { it.t })
+    }
+
+    /** How close clip [i] is framed now, at its middle. */
+    fun framing(plan: EditPlan, i: Int): Double {
+        val seg = plan.segments.getOrNull(i) ?: return 1.0
+        return com.dawray.edity.look.Zooms.at(plan.zooms, starts(plan)[i] + (seg.out - seg.`in`) / 2).first
+    }
+
     // ---- Audio track ----
 
     fun addAudio(plan: EditPlan, clip: AudioClip): EditPlan = plan.copy(audioClips = plan.audioClips + clip)
@@ -259,5 +289,29 @@ class History<T>(initial: T, private val limit: Int = 60) {
         past.addLast(current)
         current = future.removeLast()
         return current
+    }
+}
+
+/** Changes to the title an AI edit wrote at the start. */
+object TitleOps {
+    fun time(plan: EditPlan, start: Double, end: Double): EditPlan {
+        val h = plan.hook ?: return plan
+        var a = start.coerceAtLeast(0.0)
+        var b = end.coerceAtMost(maxOf(plan.duration, h.end))
+        if (b - a < 0.4) if (a != h.start) a = (b - 0.4).coerceAtLeast(0.0) else b = a + 0.4
+        return plan.copy(hook = h.copy(start = a, end = b))
+    }
+
+    fun move(plan: EditPlan, start: Double): EditPlan {
+        val h = plan.hook ?: return plan
+        val len = h.end - h.start
+        val a = start.coerceIn(0.0, (plan.duration - len).coerceAtLeast(0.0))
+        return plan.copy(hook = h.copy(start = a, end = a + len))
+    }
+
+    /** Moves the title up or down and makes it bigger or smaller. */
+    fun place(plan: EditPlan, dy: Double, zoom: Double): EditPlan {
+        val h = plan.hook ?: return plan
+        return plan.copy(hook = h.copy(top = (h.top + dy).coerceIn(0.03, 0.85), look = h.look?.let { it.copy(size = (it.size * zoom).coerceIn(0.035, 0.11)) }))
     }
 }

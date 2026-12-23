@@ -32,11 +32,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -48,6 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -55,21 +59,37 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.dawray.edity.audio.Sfx
+import com.dawray.edity.edit.PhotoGroup
+import com.dawray.edity.edit.PhotoOps
 import com.dawray.edity.edit.TimelineOps
+import com.dawray.edity.edit.TitleOps
+import com.dawray.edity.look.CaptionGroup
+import com.dawray.edity.look.CaptionStyles
+import com.dawray.edity.look.Captions
+import com.dawray.edity.look.Timeline
 import com.dawray.edity.plan.AudioClip
 import com.dawray.edity.plan.EditPlan
 import com.dawray.edity.plan.Layer
 import com.dawray.edity.plan.Segment
+import com.dawray.edity.plan.SfxCue
+import com.dawray.edity.ui.components.rememberSmallImage
 import com.dawray.edity.ui.components.press
 import com.dawray.edity.ui.theme.EdityColors
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 private val RulerH = 20.dp
 private val LaneH = 32.dp
+private val PictureH = 44.dp
+private val CaptionH = 30.dp
+private val CueH = 32.dp
 private val AddRowH = 44.dp
 private val GapH = 6.dp
 private val FilmH = 44.dp
@@ -81,9 +101,30 @@ private val HandleW = 14.dp
 const val MIN_PPS = 12f
 const val MAX_PPS = 600f
 
-/** How tall the whole timeline is; the editor shows a part of it and scrolls the rest. */
-fun timelineHeight(plan: EditPlan): Dp =
-    RulerH + FilmH + WaveH + GapH + LaneH * (TimelineOps.audioLanes(plan.audioClips).size + TimelineOps.layerLanes(plan.layers).size) + AddRowH
+/** Something in the pictures row: the title, or a group of photos. */
+private class Shown(val group: PhotoGroup?, val start: Double, val end: Double)
+
+/** Everything under the clips, row by row. */
+class TimelineRows(plan: EditPlan) {
+    private val shown = (listOfNotNull(plan.hook?.let { Shown(null, it.start, it.end) }) + PhotoOps.groups(plan).map { Shown(it, it.start, it.end) }).sortedBy { it.start }
+
+    /** The title and photo groups; ones that overlap get their own row. */
+    internal val pictures: List<List<Any>> = shown.fold(mutableListOf<MutableList<Shown>>()) { rows, s ->
+        (rows.firstOrNull { it.last().end <= s.start + 0.01 } ?: mutableListOf<Shown>().also { rows += it }) += s
+        rows
+    }
+    val captions = if (plan.captions == null) emptyList() else Captions.forStyle(Timeline(plan).words(), CaptionStyles.of(plan.captions))
+    val layers = TimelineOps.layerLanes(plan.layers)
+    val sounds = TimelineOps.audioLanes(plan.audioClips)
+
+    /** Sound cues by their place in plan.sfx. A photo's own pop goes with the photo, so it isn't listed. */
+    val cues = plan.sfx.withIndex().filter { (_, c) -> !(c.file == Sfx.POP && plan.overlays.any { abs(it.t - c.t) < 0.03 }) }
+    val music = plan.music
+
+    val height: Dp
+        get() = RulerH + FilmH + WaveH + GapH + PictureH * pictures.size + LaneH * (layers.size + sounds.size) +
+            (if (captions.isEmpty()) 0.dp else CaptionH) + (if (cues.isEmpty()) 0.dp else CueH) + (if (music == null) 0.dp else LaneH) + AddRowH
+}
 
 /**
  * The timeline: a fixed playhead in the middle, the clips on top and everything
@@ -92,6 +133,7 @@ fun timelineHeight(plan: EditPlan): Dp =
 @Composable
 fun TimelineView(
     state: EditorState,
+    rows: TimelineRows,
     cache: MediaCache,
     pps: Float,
     onPps: (Float) -> Unit,
@@ -105,8 +147,6 @@ fun TimelineView(
     val plan = state.plan
     val density = LocalDensity.current
     val currentPps by rememberUpdatedState(pps)
-    val lanes = remember(plan.audioClips) { TimelineOps.audioLanes(plan.audioClips) }
-    val layerLanes = remember(plan.layers) { TimelineOps.layerLanes(plan.layers) }
 
     BoxWithConstraints(
         modifier
@@ -158,7 +198,17 @@ fun TimelineView(
                 }
                 Spacer(Modifier.height(GapH))
                 // Text, stickers, photos and doodles; overlapping ones get their own row.
-                layerLanes.forEach { lane ->
+                rows.pictures.forEach { row ->
+                    Box(Modifier.fillMaxWidth().height(PictureH).padding(vertical = 2.dp)) {
+                        row.forEach { s ->
+                            s as Shown
+                            val at = Modifier.offset(x = xDp(s.start)).width(wDp(s.end - s.start)).fillMaxHeight()
+                            if (s.group == null) TitleBox(state, pps, at) else key(s.group.first) { PhotosBox(state, s.group, pps, at) }
+                        }
+                    }
+                }
+                if (rows.captions.isNotEmpty()) CaptionStrip(state, rows.captions, halfPx, pps, Modifier.fillMaxWidth().height(CaptionH).padding(vertical = 2.dp))
+                rows.layers.forEach { lane ->
                     Box(Modifier.fillMaxWidth().height(LaneH).padding(vertical = 2.dp)) {
                         lane.forEach { layer ->
                             LayerBox(
@@ -171,7 +221,7 @@ fun TimelineView(
                     }
                 }
                 // Sounds on the audio track; overlapping ones get their own row.
-                lanes.forEach { lane ->
+                rows.sounds.forEach { lane ->
                     Box(Modifier.fillMaxWidth().height(LaneH).padding(vertical = 2.dp)) {
                         lane.forEach { clip ->
                             SoundBox(
@@ -184,13 +234,34 @@ fun TimelineView(
                         }
                     }
                 }
+                if (rows.cues.isNotEmpty()) {
+                    Box(Modifier.fillMaxWidth().height(CueH).padding(vertical = 2.dp)) {
+                        rows.cues.forEach { (i, c) -> key(i) { CueDot(state, i, c, pps, Modifier.offset(x = xDp(c.t))) } }
+                    }
+                }
+                rows.music?.let { m ->
+                    val on = state.selection == Selection.Music
+                    Box(
+                        Modifier.height(LaneH).padding(vertical = 2.dp).offset(x = half).width(wDp(plan.duration)).fillMaxHeight()
+                            .clip(RoundedCornerShape(9.dp)).background(EdityColors.Golden.copy(alpha = 0.18f))
+                            .then(if (on) Modifier.border(2.dp, EdityColors.Golden, RoundedCornerShape(9.dp)) else Modifier)
+                            .clickable { state.selection = Selection.Music },
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp)) {
+                            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = EdityColors.Golden, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(m.name.ifBlank { "Music" }, style = MaterialTheme.typography.labelMedium, color = EdityColors.Cream, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
                 Spacer(Modifier.height(AddRowH))
             }
         }
 
         // Fixed parts that don't scroll: "Add audio" next to the playhead, mute on the left, + on the right.
         val videoTop = RulerH
-        val addRowTop = videoTop + FilmH + WaveH + GapH + LaneH * (lanes.size + layerLanes.size)
+        val addRowTop = rows.height - AddRowH
         Row(
             Modifier
                 .offset(x = half + 6.dp, y = addRowTop)
@@ -411,6 +482,121 @@ private fun LayerBox(state: EditorState, layer: Layer, pps: Float, modifier: Mod
     ) {}
 }
 
+/** The big title: drag it along, or its ends to change how long it stays. */
+@Composable
+private fun TitleBox(state: EditorState, pps: Float, modifier: Modifier) {
+    ItemBox(
+        state = state,
+        selected = state.selection == Selection.Title,
+        onSelect = { state.selection = Selection.Title },
+        pps = pps,
+        color = EdityColors.Cream.copy(alpha = 0.16f),
+        move = { p, d -> TitleOps.move(p, (p.hook?.start ?: 0.0) + d) },
+        trimLeft = { p, d -> p.hook?.let { TitleOps.time(p, it.start + d, it.end) } ?: p },
+        trimRight = { p, d -> p.hook?.let { TitleOps.time(p, it.start, it.end + d) } ?: p },
+        label = state.plan.hook?.text.orEmpty(),
+        modifier = modifier,
+    ) {}
+}
+
+/** Photos that show together, with little pictures of them. Tap one to pick it; drag or trim them all. */
+@Composable
+private fun PhotosBox(state: EditorState, group: PhotoGroup, pps: Float, modifier: Modifier) {
+    val i = group.first
+    val members by rememberUpdatedState(group.members)
+    val picked = (state.selection as? Selection.Photo)?.index
+    fun span(p: EditPlan) = PhotoOps.groupOf(p, i)
+    ItemBox(
+        state = state,
+        selected = picked in group.members,
+        onSelect = { state.selection = Selection.Photo(i) },
+        onSelectAt = { x -> state.selection = Selection.Photo(members[(x * members.size).toInt().coerceIn(members.indices)]) },
+        pps = pps,
+        color = EdityColors.SurfaceHigh,
+        move = { p, d -> span(p)?.let { PhotoOps.move(p, i, it.start + d) } ?: p },
+        trimLeft = { p, d -> span(p)?.let { PhotoOps.time(p, i, it.start + d, it.end) } ?: p },
+        trimRight = { p, d -> span(p)?.let { PhotoOps.time(p, i, it.start, it.end + d) } ?: p },
+        label = "",
+        description = if (group.members.size == 1) "Photo" else "${group.members.size} photos",
+        modifier = modifier,
+    ) {
+        Row(Modifier.fillMaxSize()) {
+            group.members.forEach { k ->
+                val o = state.plan.overlays.getOrNull(k) ?: return@forEach
+                val image = rememberSmallImage(java.io.File(state.dir, o.file))
+                Box(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 0.5.dp).background(EdityColors.SurfaceTop)) {
+                    image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                    if (picked == k && group.members.size > 1) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp).background(EdityColors.Golden))
+                }
+            }
+        }
+    }
+}
+
+/** All the captions in one strip, drawn in one go so long videos stay smooth. Tap one to pick it. */
+@Composable
+private fun CaptionStrip(state: EditorState, captions: List<CaptionGroup>, startPx: Float, pps: Float, modifier: Modifier) {
+    val density = LocalDensity.current
+    val paint = remember { android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = EdityColors.Cream.toArgb() } }
+    val list by rememberUpdatedState(captions)
+    val currentPps by rememberUpdatedState(pps)
+    val picked = (state.selection as? Selection.Caption)?.word
+    Canvas(
+        modifier
+            .semantics { contentDescription = "Captions" }
+            .pointerInput(startPx) {
+                detectTapGestures { p ->
+                    val t = (p.x - startPx) / currentPps
+                    state.selection = list.firstOrNull { t >= it.start && t < it.end }?.let { Selection.Caption(it.words.first().index) }
+                }
+            },
+    ) {
+        paint.textSize = with(density) { 11.dp.toPx() }
+        val gap = 1.dp.toPx()
+        val r = androidx.compose.ui.geometry.CornerRadius(7.dp.toPx())
+        for (c in captions) {
+            val x = startPx + (c.start * pps).toFloat() + gap
+            val w = ((c.end - c.start) * pps).toFloat() - gap * 2
+            if (w <= 1f) continue
+            val on = c.words.first().index == picked
+            drawRoundRect(EdityColors.SurfaceHigh, Offset(x, 0f), Size(w, size.height), r)
+            if (on) drawRoundRect(EdityColors.Golden, Offset(x + gap, gap), Size(w - gap * 2, size.height - gap * 2), r, style = androidx.compose.ui.graphics.drawscope.Stroke(gap * 2))
+            val room = w - 10.dp.toPx()
+            if (room > 12.dp.toPx()) {
+                val text = android.text.TextUtils.ellipsize(c.text, paint, room, android.text.TextUtils.TruncateAt.END).toString()
+                clipRect(x, 0f, x + w, size.height) {
+                    drawIntoCanvas { it.nativeCanvas.drawText(text, x + 5.dp.toPx(), size.height / 2 + paint.textSize * 0.36f, paint) }
+                }
+            }
+        }
+    }
+}
+
+/** One sound cue (a whoosh, a ding): tap to pick it, drag to move it. */
+@Composable
+private fun CueDot(state: EditorState, index: Int, cue: SfxCue, pps: Float, modifier: Modifier) {
+    val on = (state.selection as? Selection.Cue)?.index == index
+    val currentPps by rememberUpdatedState(pps)
+    val name = com.dawray.edity.presets.PresetLibrary.sfx.firstOrNull { it.id == cue.file }?.name ?: "Sound"
+    Row(
+        modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (on) EdityColors.Golden else EdityColors.Golden.copy(alpha = 0.18f))
+            .pointerInput(index) { detectTapGestures { state.selection = Selection.Cue(index) } }
+            .then(
+                if (!on) Modifier else Modifier.dragging(state) { p, dx ->
+                    p.copy(sfx = p.sfx.mapIndexed { k, c -> if (k == index) c.copy(t = (c.t + dx / currentPps).coerceIn(0.0, p.duration)) else c })
+                },
+            )
+            .padding(horizontal = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.GraphicEq, contentDescription = "$name sound", tint = if (on) EdityColors.Navy else EdityColors.Golden, modifier = Modifier.size(15.dp))
+        if (on) Text(name, style = MaterialTheme.typography.labelMedium, color = EdityColors.Navy, maxLines = 1, modifier = Modifier.padding(start = 5.dp))
+    }
+}
+
 /**
  * Something on a track that can be selected, dragged along the timeline, and
  * trimmed by its handles. [move] and friends get the plan from before the drag
@@ -428,6 +614,10 @@ private fun ItemBox(
     trimRight: (EditPlan, Double) -> EditPlan,
     label: String,
     modifier: Modifier,
+    /** Said by screen readers when there's no [label]. */
+    description: String = label,
+    /** Told where along the box the tap was, 0 to 1. */
+    onSelectAt: ((Float) -> Unit)? = null,
     background: @Composable () -> Unit,
 ) {
     val currentPps by rememberUpdatedState(pps)
@@ -435,13 +625,15 @@ private fun ItemBox(
     val currentLeft by rememberUpdatedState(trimLeft)
     val currentRight by rememberUpdatedState(trimRight)
     val currentSelect by rememberUpdatedState(onSelect)
+    val currentSelectAt by rememberUpdatedState(onSelectAt)
     Box(
         modifier
+            .semantics { contentDescription = description }
             .padding(horizontal = 1.dp)
             .clip(RoundedCornerShape(9.dp))
             .background(color)
             .then(if (selected) Modifier.border(2.dp, EdityColors.Golden, RoundedCornerShape(9.dp)) else Modifier)
-            .pointerInput(Unit) { detectTapGestures { currentSelect() } }
+            .pointerInput(Unit) { detectTapGestures { p -> currentSelectAt?.invoke(p.x / size.width) ?: currentSelect() } }
             .then(if (!selected) Modifier else Modifier.dragging(state) { p, dx -> currentMove(p, (dx / currentPps).toDouble()) }),
     ) {
         background()

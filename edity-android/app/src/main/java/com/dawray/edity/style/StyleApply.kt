@@ -20,6 +20,8 @@ object StyleApply {
         eyes: Pair<Double, Double>?,
         /** The face in the finished frame, so captions and title never land on it. */
         face: com.dawray.edity.look.Box? = null,
+        /** Where the eyes are between two moments of the finished video, when they were followed shot by shot. */
+        eyesIn: ((Double, Double) -> Pair<Double, Double>?)? = null,
     ): EditPlan {
         val timeline = Timeline(plan)
         val duration = timeline.duration
@@ -46,7 +48,7 @@ object StyleApply {
             if (eyes == null) emptyList() else com.dawray.edity.look.Framing.plan(
                 framing, timeline.segmentStarts.drop(1),
                 CaptionGroups.phrases(timeline.words()).map { it.start },
-                duration, hook?.end ?: 0.0, eyes,
+                duration, hook?.end ?: 0.0, eyes, eyesIn,
             )
         } else Structure.zoomCuts(
             words = timeline.words(),

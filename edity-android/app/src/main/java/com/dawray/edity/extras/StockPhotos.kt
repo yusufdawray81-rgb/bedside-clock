@@ -41,6 +41,10 @@ class StockPhotos(
         val aspect: Double,
         /** "Openverse" or "Wikimedia Commons". */
         val source: String,
+        /** What its author calls it, and the words it's filed under. */
+        val title: String = "",
+        val tags: String = "",
+        val width: Int = 0,
     ) {
         val needsCredit: Boolean get() = license.startsWith("CC BY")
 
@@ -54,13 +58,17 @@ class StockPhotos(
 
     /** Up to [count] free photos for [query]; [orientation] is "landscape", "portrait", "squarish" or null. */
     fun searchMany(query: String, count: Int, orientation: String? = null): List<Photo> {
-        val fromOpenverse = runCatching { openverse(query, count, orientation) }.getOrDefault(emptyList())
-        if (fromOpenverse.size >= count) return fromOpenverse.take(count)
-        val more = runCatching { commons(query, count * 3) }.getOrDefault(emptyList())
-        return (fromOpenverse + sortByShape(more, orientation)).distinctBy { it.url }.take(count)
+        val first = runCatching { openverse(query, orientation) }
+        val fromOpenverse = first.getOrDefault(emptyList()).filter { suits(it, query) > 0 }
+        if (fromOpenverse.size >= count) return rank(fromOpenverse, query).take(count)
+        val second = runCatching { commons(query, count * 3) }
+        // Neither library could be reached: that's a different story from "nothing found".
+        if (first.isFailure && second.isFailure) throw IOException("Couldn't reach the photo libraries.", second.exceptionOrNull())
+        val more = sortByShape(rank(second.getOrDefault(emptyList()), query), orientation)
+        return (rank(fromOpenverse, query) + more).distinctBy { it.url }.take(count)
     }
 
-    private fun openverse(query: String, count: Int, orientation: String?): List<Photo> {
+    private fun openverse(query: String, orientation: String?): List<Photo> {
         val q = URLEncoder.encode(query, "UTF-8")
         val shape = when (orientation) {
             "landscape" -> "&aspect_ratio=wide"
@@ -68,8 +76,8 @@ class StockPhotos(
             "squarish" -> "&aspect_ratio=square"
             else -> ""
         }
-        val body = get("https://api.openverse.org/v1/images/?q=$q&license=cc0,pdm,by&mature=false&page_size=${(count * 2).coerceIn(4, 20)}$shape")
-        return parseOpenverse(body).take(count)
+        val body = get("https://api.openverse.org/v1/images/?q=$q&license=cc0,pdm,by&category=photograph&mature=false&page_size=20$shape")
+        return parseOpenverse(body)
     }
 
     private fun commons(query: String, limit: Int): List<Photo> {
@@ -166,7 +174,32 @@ class StockPhotos(
         }
 
     companion object {
-        const val USER_AGENT = "Edity/0.9 (personal Android video editor; https://github.com/yusufdawray81-rgb/bedside-clock)"
+        const val USER_AGENT = "EdityVideoEditor/1.0 (Android)"
+
+        /** Words in a title that mean it isn't a photo you'd want in a video. */
+        private val notPhotos = Regex("\\b(logo|map|diagram|chart|graph|drawing|illustration|poster|engraving|stamp|scan|screenshot|icon|clipart|vector|painting|museum|book cover|advert|advertisement|postcard|plate|fig|figure)\\b")
+
+        /**
+         * How well a photo fits what was searched: the words in its title count most,
+         * then its tags; sharp pictures from photographers' libraries get a little extra.
+         * 0 or less means nothing about it says it shows [query].
+         */
+        fun suits(p: Photo, query: String): Double {
+            val words = query.lowercase().split(" ").filter { it.length > 2 }.map { it.removeSuffix("s") }
+            if (words.isEmpty()) return 1.0
+            val title = p.title.lowercase()
+            val tags = p.tags.lowercase()
+            var score = words.sumOf { w -> (if (w in title) 2.0 else 0.0) + (if (w in tags) 1.5 else 0.0) } / words.size
+            if (p.title.isBlank() && p.tags.isBlank()) score = 0.5
+            if (score <= 0) return 0.0
+            if (notPhotos.containsMatchIn(title) && !notPhotos.containsMatchIn(query.lowercase())) score -= 2.5
+            if (p.width in 1..700) score -= 0.7 else if (p.width >= 1000) score += 0.2
+            if ("stocksnap" in p.pageUrl || "rawpixel" in p.pageUrl) score += 0.8
+            return score
+        }
+
+        /** Best fit first; equally good ones keep the library's order. */
+        fun rank(list: List<Photo>, query: String): List<Photo> = list.sortedByDescending { Math.round(suits(it, query) * 2) }
 
         /** Pictures shaped like the box first. */
         fun sortByShape(list: List<Photo>, orientation: String?): List<Photo> = when (orientation) {
@@ -220,6 +253,9 @@ class StockPhotos(
                         pageUrl = p.str("foreign_landing_url") ?: url,
                         aspect = if (w != null && h != null && h > 0) w / h else 1.0,
                         source = "Openverse",
+                        title = p.str("title").orEmpty(),
+                        tags = runCatching { p["tags"]!!.jsonArray.joinToString(" ") { it.jsonObject.str("name").orEmpty() } }.getOrDefault(""),
+                        width = w?.toInt() ?: 0,
                     )
                 }.getOrNull()
             }
@@ -247,6 +283,8 @@ class StockPhotos(
                             pageUrl = info.str("descriptionurl") ?: full,
                             aspect = if (w != null && h != null && h > 0) w / h else 1.0,
                             source = "Wikimedia Commons",
+                            title = p.str("title").orEmpty().removePrefix("File:").substringBeforeLast('.').replace('_', ' '),
+                            width = info.str("width")?.toIntOrNull() ?: w?.toInt() ?: 0,
                         )
                     }.getOrNull()
                 }

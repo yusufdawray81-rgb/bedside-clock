@@ -309,7 +309,13 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         if (profile != null) {
             val anchor = if (talking) eyes else null
             val shown = face?.let { Layout.toOutput(it.box, it.frameW, it.frameH, outW, outH, reframe?.cx ?: 0.5) }?.takeIf { talking }
-            looked = StyleApply.apply(looked, profile, anchor, shown)
+            val follow = if (anchor != null && profile.framing != null) {
+                if (!quiet) report(Step.Look, at(0.2f), "Keeping your eyes level from shot to shot…")
+                followEyes(looked, sources, faces, outW, outH, reframe?.cx ?: 0.5)
+            } else {
+                null
+            }
+            looked = StyleApply.apply(looked, profile, anchor, shown, follow)
         } else if (!answers.isDefault) {
             // No learned style yet: the answers still change caption size and the title.
             looked = looked.copy(
@@ -350,11 +356,43 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         // Montage: the song leads, the clips' own sound sits under it.
         val plan = if (montage && extras.music != null) extras.copy(videoVolume = 0.35) else extras
         report(Step.Save, at(0.95f))
-        val saved = projects.save(plan, id)
+        // Named after its title, so it's easy to find in Projects.
+        val named = if (plan.name.isNotBlank()) plan else plan.copy(name = plan.hook?.text ?: com.dawray.edity.look.TitleWriter.write(Timeline(plan).words(), aiHook)?.first.orEmpty())
+        val saved = projects.save(named, id)
         prep.styles.rememberAiEdit(dir, plan)
         // Ids are the time in ms: make sure the next project can't get the same one.
         Thread.sleep(2)
         return saved
+    }
+
+    /** The eyes through the finished video, looked for about every half second: people shift between takes. */
+    private fun followEyes(
+        plan: com.dawray.edity.plan.EditPlan,
+        sources: List<Source>,
+        faces: Map<String, com.dawray.edity.look.FaceInfo?>,
+        outW: Int,
+        outH: Int,
+        cx: Double,
+    ): ((Double, Double) -> Pair<Double, Double>?) {
+        val every = maxOf(0.55, plan.duration / 70)
+        val wanted = plan.segments.flatMap { s ->
+            val n = Math.ceil((s.out - s.`in`) / every).toInt().coerceAtLeast(1)
+            (0 until n).map { k -> s.src to s.`in` + (s.out - s.`in`) * (k + 0.5) / n }
+        }
+        val timeline = Timeline(plan)
+        val seen = wanted.groupBy({ it.first }, { it.second }).flatMap { (src, times) ->
+            val f = faces[src] ?: return@flatMap emptyList()
+            val uri = sources.first { it.id == src }.uri
+            FaceFinder.eyes(getApplication(), Uri.parse(uri), times.sorted()).mapNotNull { (t, e) ->
+                val o = Layout.toOutput(com.dawray.edity.look.Box(e.first, e.second, e.first, e.second), f.frameW, f.frameH, outW, outH, cx)
+                timeline.toOutput(src, t)?.let { it to (o.left to o.top) }
+            }
+        }
+        return { from, to ->
+            val here = seen.filter { it.first >= from - 0.05 && it.first <= to + 0.05 }.map { it.second }
+            if (here.isEmpty()) null
+            else here.map { it.first }.sorted()[here.size / 2] to here.map { it.second }.sorted()[here.size / 2]
+        }
     }
 
     private fun durationOf(uri: Uri): Double = Projects.durationOf(getApplication(), uri)

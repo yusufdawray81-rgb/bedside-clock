@@ -327,6 +327,8 @@ fun EditySheet(
     onDismissRequest: () -> Unit,
     /** While true a swipe or a tap outside doesn't close it (something is running). */
     locked: Boolean = false,
+    /** False keeps the video behind it at full brightness, for tools that change how it looks. */
+    dim: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val stay by rememberUpdatedState(locked)
@@ -336,7 +338,7 @@ fun EditySheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = EdityColors.Sheet,
-        scrimColor = Color.Black.copy(alpha = 0.5f),
+        scrimColor = if (dim) Color.Black.copy(alpha = 0.5f) else Color.Transparent,
         tonalElevation = 0.dp,
         dragHandle = { Box(Modifier.padding(top = 8.dp, bottom = 10.dp).size(36.dp, 5.dp).clip(CircleShape).background(EdityColors.SurfaceTop)) },
         content = content,
