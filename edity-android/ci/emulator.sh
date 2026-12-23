@@ -50,7 +50,7 @@ tap "Swap"; shot edit-4-swap 14
 adb shell input keyevent BACK; sleep 2; tap "Delete one"; shot edit-5-deleted 2
 tap "Undo"; sleep 1; tap "Done"; sleep 1; tap 'Title"'; shot edit-6-title 3
 tap "Done"; sleep 2
-tap "Clip 1,"; sleep 1; tap "Speed"; sleep 2; tap "1.5"; shot edit-8-speed 2; tap 'Done"'; shot edit-9-fast 3; tap "Undo"; sleep 1; tap 'Done"'; sleep 1
+tap "Clip 5,"; sleep 1; tap "Speed"; sleep 2; tap "1.5"; shot edit-8-speed 2; tap 'Done"'; shot edit-9-fast 3; tap "Undo"; sleep 1; tap 'Done"'; sleep 1
 tap "Export"; sleep 3; tap "Export video"; shot app-7-exporting 5
 # Leaving in the middle: the export carries on, with its progress in the notifications.
 adb shell input keyevent HOME; sleep 3; adb shell cmd statusbar expand-notifications; shot edit-7-away 4
