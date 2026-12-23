@@ -37,7 +37,7 @@ object PhotoTopics {
         t("kaaba", 4, "hajj umrah makkah mecca madinah medina kaaba", "kaaba mecca", "medina mosque"),
         t("ramadan", 4, "ramadan iftar suhoor fast fasting eid", "ramadan lantern", "dates fruit bowl"),
         t("dua", 4, "dua supplication", "mosque window light", "mosque silhouette"),
-        t("islam", 4, "islam islamic muslim muslims deen allah prophet sunnah faith god", "islamic architecture", "minaret sunset"),
+        t("islam", 4, "islam islamic muslim muslims deen allah prophet prophets muhammad sunnah hadith hadiths faith god iman tawheed ummah jannah akhirah tahajjud jihad sahaba sheikh shaykh bismillah alhamdulillah inshallah mashallah subhanallah hijab", "islamic architecture", "minaret sunset"),
 
         t("dumbbells", 3, "gym dumbbell dumbbells barbell weights muscle muscles", "gym dumbbells", "barbell weights"),
         t("bed", 3, "bed pillow blanket bedroom", "bed pillows", "bedroom night"),
@@ -145,6 +145,14 @@ object PhotoTopics {
         t("workspace", 1, "work job career busy productive productivity", "desk workspace", "home office desk"),
         t("crowd", 1, "everybody world society", "crowd street", "world map"),
     )
+
+    private val faith = all.filter { it.sacred }.flatMap { it.words }.toSet()
+
+    /**
+     * Searching open libraries for faith words brings up pictures that mock or
+     * attack it, so an edit only ever uses the hand-picked ones for these.
+     */
+    fun isFaith(query: String): Boolean = query.split(" ").map(CleanCut::normalize).any { it in faith || it.removeSuffix("s") in faith }
 
     /** The word in [sentence] worth showing, and the topic it belongs to. */
     fun best(sentence: List<TimedWord>): Pair<TimedWord, PhotoTopic>? {

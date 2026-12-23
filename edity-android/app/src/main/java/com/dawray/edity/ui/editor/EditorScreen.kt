@@ -709,6 +709,14 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                     )
                     null -> ToolRow(
                         listOf(
+                            Tool("Split", Icons.Rounded.ContentCut) {
+                                player.pause()
+                                val next = TimelineOps.split(state.committed, state.time)
+                                if (next == state.committed) say("Move the white line to where you want the cut, then tap Split.") else {
+                                    state.commit(next)
+                                    state.selection = Selection.Clip(TimelineOps.positionAt(next, state.time + 0.01).index)
+                                }
+                            },
                             Tool("Photos", Icons.Rounded.PhotoLibrary) { player.pause(); sheet = Sheet.Photos(null) },
                             Tool("Text", Icons.Rounded.TextFields) { sheet = Sheet.Text(null) },
                             Tool("Title", Icons.Rounded.Title) { player.pause(); sheet = Sheet.Title },

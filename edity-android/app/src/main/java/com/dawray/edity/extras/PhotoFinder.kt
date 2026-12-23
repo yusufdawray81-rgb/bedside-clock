@@ -81,8 +81,9 @@ class PhotoFinder(private val context: Context) {
                         if (next == null) {
                             if (searched) break
                             searched = true
+                            if (c.sacred) break
                             for (q in c.queries) {
-                                runCatching { api.searchMany(q, 12, "portrait") }
+                                runCatching { api.trusted(q, 12, "portrait") }
                                     .onSuccess { found -> (found.take(8).shuffled(rnd) + found.drop(8)).forEach { queue += it to q } }
                                     .onFailure { offline.incrementAndGet() }
                             }
@@ -111,6 +112,13 @@ class PhotoFinder(private val context: Context) {
         }
     }
 
+    /** One photo for a moment in an edit: a hand-picked one, or one from the collections that are safe to use unseen. */
+    fun one(query: String, orientation: String?, avoid: Set<String>): StockPhotos.Photo? {
+        val recent = seen.getString("recent", "").orEmpty().split("\n")
+        val picked = index.search(query).filter { it.pageUrl !in avoid }.sortedBy { it.pageUrl in recent }
+        return picked.firstOrNull() ?: api.trusted(query, 6, orientation).firstOrNull { it.pageUrl !in avoid }
+    }
+
     /** Photos for something typed in, hand-picked ones first. Throws when the internet can't be reached. */
     fun search(query: String, count: Int = 24): List<StockPhotos.Photo> {
         val picked = index.search(query)
@@ -125,8 +133,7 @@ class PhotoFinder(private val context: Context) {
     }
 
     /** Saves [photo] in the project, cropped to fit the shape it'll be shown in. */
-    fun save(photo: StockPhotos.Photo, query: String, dir: File, w: Int, h: Int): NewPhoto {
-        val file = "web-${System.nanoTime()}.jpg"
+    fun save(photo: StockPhotos.Photo, query: String, dir: File, w: Int, h: Int, file: String = "web-${System.nanoTime()}.jpg"): NewPhoto {
         val url = api.download(photo, w, h, File(dir, file))
         remember(listOf(photo.pageUrl))
         return NewPhoto(file, url, photo.credit, photo.pageUrl, query)

@@ -40,7 +40,20 @@ tap "AI editing"; shot app-3-ai 4
 tap "Normal editing"; shot app-4-normal 4
 tap "Carry on with"; sleep 8; tap "Play"; shot app-5-editor 3; tap "Pause"
 tap "Captions"; shot app-6-captions 4
-tap "Done"; sleep 2; tap "Export"; sleep 3; tap "Export video"; shot app-7-exporting 5
+tap "Done"; sleep 2
+# The web photos, the way a person would use them.
+tap "Photos"; shot edit-1-photos 3
+tap "Search, like"; sleep 1; adb shell input text "rain"; adb shell input keyevent ENTER; shot edit-2-search 14
+adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 2
+tap "[0-9] photos?\""; shot edit-3-picked 3
+tap "Swap"; shot edit-4-swap 14
+adb shell input keyevent BACK; sleep 2; tap "Delete one"; shot edit-5-deleted 2
+tap "Undo"; sleep 1; tap "Close"; sleep 1; tap "Title"; shot edit-6-title 3
+tap "Done"; sleep 2
+tap "Export"; sleep 3; tap "Export video"; shot app-7-exporting 5
+# Leaving in the middle: the export carries on, with its progress in the notifications.
+adb shell input keyevent HOME; sleep 3; adb shell cmd statusbar expand-notifications; shot edit-7-away 4
+adb shell cmd statusbar collapse; sleep 1; adb shell am start -n com.dawray.edity.app/com.dawray.edity.MainActivity
 for _ in $(seq 1 30); do sleep 5; adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -qE "in your gallery|export didn" && break; done
 shot app-8-exported 1
 tap "Back to editing"; shot app-9-back 4
@@ -53,5 +66,6 @@ grep -E "Exporter|reclaim|media.codec.*(died|crash)|mediacodec.*died|lowmemoryki
 picture() { echo "PICTURE $1"; base64 -w 0 "$2"; echo; echo "END"; }
 ffmpeg -v error -y -i "$out/files/export.mp4" -vf "fps=2,scale=216:-1,tile=8x5" -frames:v 1 -q:v 5 "$out/export.jpg" && picture export "$out/export.jpg"
 ffmpeg -v error -y -pattern_type glob -i "$out/app-*.png" -vf "scale=270:-1,tile=9x1" -frames:v 1 -q:v 4 "$out/app.jpg" && picture app "$out/app.jpg"
+ffmpeg -v error -y -pattern_type glob -i "$out/edit-*.png" -vf "scale=300:-1,tile=7x1" -frames:v 1 -q:v 4 "$out/edit.jpg" && picture edit "$out/edit.jpg"
 grep -E "FATAL EXCEPTION|ANR in com.dawray" "$out/logcat.txt" && exit 1
 grep -q "^OK (" "$out/tests.txt"

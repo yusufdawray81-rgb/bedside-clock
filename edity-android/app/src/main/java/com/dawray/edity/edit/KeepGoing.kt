@@ -28,6 +28,7 @@ class KeepGoing : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
         val shown = runCatching { ServiceCompat.startForeground(this, WORKING, working(this, title, 0f, ""), type) }.isSuccess
+        up = true
         if (!shown || !running) {
             stopSelf()
             return START_NOT_STICKY
@@ -41,6 +42,7 @@ class KeepGoing : Service() {
     override fun onTimeout(startId: Int, fgsType: Int) = stopSelf()
 
     override fun onDestroy() {
+        up = false
         awake?.takeIf { it.isHeld }?.release()
         super.onDestroy()
     }
@@ -52,6 +54,8 @@ class KeepGoing : Service() {
         private const val DONE_CHANNEL = "done"
 
         @Volatile private var running = false
+        /** The service has shown its notification. Stopping it any sooner makes Android close the app. */
+        @Volatile private var up = false
         @Volatile private var title = ""
         @Volatile private var last = 0L
 
@@ -88,8 +92,8 @@ class KeepGoing : Service() {
 
         fun stop(context: Context) {
             running = false
-            runCatching { context.stopService(Intent(context, KeepGoing::class.java)) }
-            manager(context).cancel(WORKING)
+            if (up) runCatching { context.stopService(Intent(context, KeepGoing::class.java)) }
+            if (up) manager(context).cancel(WORKING)
         }
 
         private fun working(context: Context, title: String, progress: Float, line: String): Notification =

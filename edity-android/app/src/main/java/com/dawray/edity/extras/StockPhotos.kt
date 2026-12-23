@@ -54,10 +54,24 @@ class StockPhotos(
             else "Photo: ${author.ifBlank { source }} (${license.lowercase()})"
     }
 
-    fun search(query: String, orientation: String?): Photo? = searchMany(query, 1, orientation).firstOrNull()
+    /**
+     * Photos an edit may use without anyone looking first: only from collections
+     * put together by photographers (StockSnap, and Unsplash's gift to Wikimedia).
+     * Anyone can upload to the rest, and what comes back for a plain word can be shocking.
+     */
+    fun trusted(query: String, count: Int, orientation: String? = null): List<Photo> {
+        if (PhotoTopics.isFaith(query)) return emptyList()
+        val first = runCatching { openverse(query, orientation, "&source=stocksnap") }
+        val second = runCatching { commons("$query hastemplate:Unsplash", 30) }
+        if (first.isFailure && second.isFailure) throw IOException("Couldn't reach the photo libraries.", second.exceptionOrNull())
+        val found = (first.getOrDefault(emptyList()) + sortByShape(second.getOrDefault(emptyList()), orientation)).filter { suits(it, query) > 0 }
+        return rank(found, query).distinctBy { it.url }.take(count)
+    }
 
     /** Up to [count] free photos for [query]; [orientation] is "landscape", "portrait", "squarish" or null. */
     fun searchMany(query: String, count: Int, orientation: String? = null): List<Photo> {
+        // Faith: Wikimedia only. Openverse's answers for these words include hateful ones.
+        if (PhotoTopics.isFaith(query)) return sortByShape(rank(commons(query, 30).filter { suits(it, query) > 0 }, query), orientation).take(count)
         val first = runCatching { openverse(query, orientation) }
         val fromOpenverse = first.getOrDefault(emptyList()).filter { suits(it, query) > 0 }
         if (fromOpenverse.size >= count) return rank(fromOpenverse, query).take(count)
@@ -68,7 +82,7 @@ class StockPhotos(
         return (rank(fromOpenverse, query) + more).distinctBy { it.url }.take(count)
     }
 
-    private fun openverse(query: String, orientation: String?): List<Photo> {
+    private fun openverse(query: String, orientation: String?, only: String = ""): List<Photo> {
         val q = URLEncoder.encode(query, "UTF-8")
         val shape = when (orientation) {
             "landscape" -> "&aspect_ratio=wide"
@@ -76,7 +90,7 @@ class StockPhotos(
             "squarish" -> "&aspect_ratio=square"
             else -> ""
         }
-        val body = get("https://api.openverse.org/v1/images/?q=$q&license=cc0,pdm,by&category=photograph&mature=false&page_size=20$shape")
+        val body = get("https://api.openverse.org/v1/images/?q=$q&license=cc0,pdm,by&category=photograph&mature=false&page_size=20$shape$only")
         return parseOpenverse(body)
     }
 

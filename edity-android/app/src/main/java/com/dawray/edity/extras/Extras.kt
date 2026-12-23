@@ -148,14 +148,16 @@ class Extras(
             h > w * 1.2 -> "portrait"
             else -> "squarish"
         }
-        val api = StockPhotos(File(context.cacheDir, "photo-search"))
+        val finder = PhotoFinder(context)
+        val used = mutableSetOf<String>()
         return picks.mapIndexedNotNull { i, pick ->
             report(0.88f + 0.06f * i / picks.size, "Finding a photo of \u201C${pick.query}\u201D…")
             runCatching {
-                val photo = api.search(pick.query, orientation) ?: return@runCatching null
+                val photo = finder.one(pick.query, orientation, used) ?: return@runCatching null
+                used += photo.pageUrl
                 val file = "photo${i + 1}.jpg"
-                val url = api.download(photo, w, h, File(dir, file))
-                FetchedPhoto(pick, url, file, photo.credit, photo.pageUrl)
+                val saved = finder.save(photo, pick.query, dir, w, h, file)
+                FetchedPhoto(pick, saved.url, file, photo.credit, photo.pageUrl)
             }.getOrNull()
         }
     }
