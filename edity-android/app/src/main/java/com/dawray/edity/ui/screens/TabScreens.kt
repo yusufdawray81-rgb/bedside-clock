@@ -42,11 +42,16 @@ fun AiEditingScreen(
     onEditClips: (List<String>, Kind?, EditAnswers) -> Unit,
     onFindClips: (String, EditAnswers) -> Unit,
     bottomPadding: Dp,
+    /** An edit is still going, and there's only room for one at a time. */
+    busy: Boolean = false,
+    onSeeEdit: () -> Unit = {},
 ) {
+    var wait by remember { mutableStateOf(false) }
+    if (wait) OneAtATime(onSee = { wait = false; onSeeEdit() }, onClose = { wait = false })
     var kind by remember { mutableStateOf<Kind?>(null) }
     // Picked clips wait here while the quick questions are answered.
-    var pendingClips by remember { mutableStateOf<List<String>?>(null) }
-    var pendingLong by remember { mutableStateOf<String?>(null) }
+    var pendingClips by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<List<String>?>(null) }
+    var pendingLong by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val pick = rememberVideoPicker { uris -> if (uris.isNotEmpty()) pendingClips = uris.map { it.toString() } }
     val pickLong = rememberVideoPicker { uris -> uris.firstOrNull()?.let { pendingLong = it.toString() } }
     pendingClips?.let { clips ->
@@ -83,7 +88,7 @@ fun AiEditingScreen(
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(20.dp))
-                GoldenButton("Edit my clips", onClick = pick)
+                GoldenButton("Edit my clips", onClick = { if (busy) wait = true else pick() })
                 Spacer(Modifier.height(16.dp))
                 KindPicker(kind, onPick = { kind = it })
             }
@@ -94,7 +99,7 @@ fun AiEditingScreen(
                     detail = "Pick one long video. I find the 3 strongest moments and edit each one as a Short.",
                     icon = Icons.Rounded.ContentCut,
                     end = RowEnd.Chevron,
-                    onClick = pickLong,
+                    onClick = { if (busy) wait = true else pickLong() },
                 )
             }
         }
@@ -105,6 +110,17 @@ fun AiEditingScreen(
         }
     }
 }
+
+/** Said instead of quietly ignoring new clips while an edit is still going. */
+@Composable
+fun OneAtATime(onSee: () -> Unit, onClose: () -> Unit) = androidx.compose.material3.AlertDialog(
+    onDismissRequest = onClose,
+    containerColor = EdityColors.Sheet,
+    title = { Text("I'm still on your last edit", style = MaterialTheme.typography.titleLarge) },
+    text = { Text("I can do one at a time. Wait for it to finish, or stop it, then pick your new videos.", color = EdityColors.Muted) },
+    confirmButton = { com.dawray.edity.ui.components.TextAction("Show me", onSee) },
+    dismissButton = { com.dawray.edity.ui.components.TextAction("OK", onClose, color = EdityColors.Muted) },
+)
 
 /** Talking to camera, voiceover or montage: Edi works it out, or you say. */
 @Composable

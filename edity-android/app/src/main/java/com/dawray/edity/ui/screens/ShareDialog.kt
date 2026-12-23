@@ -39,15 +39,17 @@ fun ShareDialog(uris: List<Uri>, onChoice: (ShareChoice, List<String>) -> Unit, 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf<String?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
     fun go(choice: ShareChoice) {
         if (busy != null) return
         busy = "Bringing your video in…"
         scope.launch {
             val kept = withContext(Dispatchers.IO) {
-                Imports(context).bring(uris) { i -> busy = if (uris.size == 1) "Bringing your video in…" else "Bringing in video ${i + 1} of ${uris.size}…" }
+                Imports(context).open(uris) { i -> busy = if (uris.size == 1) "Bringing your video in…" else "Bringing in video ${i + 1} of ${uris.size}…" }
             }
             busy = null
-            onChoice(choice, kept)
+            problem = kept.problem.takeIf { kept.videos.isEmpty() }
+            if (kept.videos.isNotEmpty()) onChoice(choice, kept.videos)
         }
     }
     EditySheet(onDismissRequest = { if (busy == null) onDismiss() }) {
@@ -57,7 +59,7 @@ fun ShareDialog(uris: List<Uri>, onChoice: (ShareChoice, List<String>) -> Unit, 
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(if (uris.size == 1) "Got your video" else "Got your ${uris.size} videos", style = MaterialTheme.typography.titleLarge)
-                    Text(busy ?: "What shall we do with ${if (uris.size == 1) "it" else "them"}?", style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted)
+                    Text(busy ?: problem ?: "What shall we do with ${if (uris.size == 1) "it" else "them"}?", style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted)
                 }
             }
             Spacer(Modifier.height(20.dp))

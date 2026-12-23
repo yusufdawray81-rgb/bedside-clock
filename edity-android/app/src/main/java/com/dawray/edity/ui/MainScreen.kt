@@ -75,7 +75,7 @@ fun MainScreen(
         ) { shown ->
             when (shown) {
                 Tab.Projects -> ProjectsScreen(store, onOpen = onOpenProject, onSettings = onSettings, bottomPadding = barSpace)
-                Tab.Ai -> AiEditingScreen(store, onEditClips = onAiEdit, onFindClips = onFindClips, bottomPadding = barSpace)
+                Tab.Ai -> AiEditingScreen(store, onEditClips = onAiEdit, onFindClips = onFindClips, bottomPadding = barSpace, busy = editing is com.dawray.edity.edit.EditState.Running, onSeeEdit = onEditing)
                 Tab.Normal -> NormalEditingScreen(onOpen = onOpenProject, bottomPadding = barSpace)
             }
         }

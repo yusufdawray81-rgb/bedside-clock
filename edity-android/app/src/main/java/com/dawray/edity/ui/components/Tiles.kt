@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.dawray.edity.data.Imports
 import com.dawray.edity.data.Reference
 import com.dawray.edity.data.References
 import com.dawray.edity.ui.theme.EdityColors
@@ -102,17 +103,57 @@ fun Cover(file: File?, modifier: Modifier = Modifier) {
     }
 }
 
-/** Opens the gallery for videos and keeps access to them for later. */
+/**
+ * Opens the gallery for videos, keeps access to them for later and makes sure they open.
+ * [onPicked] gets the ones that do. If some don't, it says so and offers the phone's files instead,
+ * which also opens by itself on a phone whose gallery picker won't start.
+ */
 @Composable
 fun rememberVideoPicker(onPicked: (List<Uri>) -> Unit): () -> Unit {
     val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
-        uris.forEach { uri ->
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    val scope = rememberCoroutineScope()
+    val picked by androidx.compose.runtime.rememberUpdatedState(onPicked)
+    var opening by remember { mutableIntStateOf(0) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val check: (List<Uri>) -> Unit = { uris ->
+        if (uris.isNotEmpty()) {
+            opening = uris.size
+            scope.launch {
+                val r = withContext(Dispatchers.IO) { Imports(context).open(uris) }
+                opening = 0
+                problem = r.problem
+                if (r.videos.isNotEmpty()) picked(r.videos.map(Uri::parse))
+            }
         }
-        if (uris.isNotEmpty()) onPicked(uris)
     }
-    return { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { check(it) }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { check(it) }
+    val fromFiles = {
+        runCatching { files.launch(arrayOf("video/*")) }.onFailure { problem = "Your phone wouldn't open its files. Share the video to Edity from your gallery instead." }
+        Unit
+    }
+    // A quick check needs no words; a big video being copied does.
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(opening) {
+        slow = false
+        if (opening > 0) { kotlinx.coroutines.delay(400); slow = true }
+    }
+    if (slow) androidx.compose.ui.window.Dialog(onDismissRequest = {}) {
+        Text(if (opening == 1) "Opening your video…" else "Opening your $opening videos…", style = MaterialTheme.typography.titleMedium, color = EdityColors.Cream)
+    }
+    problem?.let {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { problem = null },
+            containerColor = EdityColors.Sheet,
+            text = { Text(it, style = MaterialTheme.typography.bodyLarge) },
+            confirmButton = { TextAction("Pick from files", { problem = null; fromFiles() }) },
+            dismissButton = { TextAction("Not now", { problem = null }, color = EdityColors.Muted) },
+        )
+    }
+    return {
+        runCatching { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }.onFailure { fromFiles() }
+        Unit
+    }
 }
 
 /**
@@ -127,14 +168,18 @@ fun ReferenceRow(modifier: Modifier = Modifier, selected: String? = null, onSele
     var adding by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { refs = withContext(Dispatchers.IO) { store.list() } }
+    var failed by remember { mutableIntStateOf(0) }
+    if (failed > 0) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { failed = 0 },
+        containerColor = EdityColors.Sheet,
+        text = { Text("I couldn't save ${if (failed == 1) "one of those videos" else "$failed of those videos"}. Your phone may be full: I keep a copy so it's still here if you delete the original.", style = MaterialTheme.typography.bodyLarge) },
+        confirmButton = { TextAction("OK", { failed = 0 }) },
+    )
     val pick = rememberVideoPicker { uris ->
         adding = uris.size
         scope.launch {
-            withContext(Dispatchers.IO) {
-                uris.forEach { uri ->
-                    store.add(uri)
-                    adding--
-                }
+            failed = withContext(Dispatchers.IO) {
+                uris.count { uri -> !store.add(uri).also { adding-- } }
             }
             refs = withContext(Dispatchers.IO) { store.list() }
             adding = 0

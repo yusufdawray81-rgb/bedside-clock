@@ -290,12 +290,10 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
     }
 
     // ---- Pickers ----
-    val addClips = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+    val addClips = com.dawray.edity.ui.components.rememberVideoPicker { uris ->
         scope.launch {
             val sources = withContext(Dispatchers.IO) {
                 uris.mapNotNull { uri ->
-                    runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                     val d = Projects.durationOf(context, uri)
                     if (d > 0) Source("new", uri.toString(), d) else null
                 }
@@ -595,7 +593,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                         scroll = scroll,
                         onTouch = { if (player.isPlaying) player.pause() },
                         onAddAudio = { addAudio.launch(arrayOf("audio/*")) },
-                        onAddClips = { addClips.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
+                        onAddClips = addClips,
                         onToggleMute = {
                             val next = if (state.committed.videoVolume == 0.0) 1.0 else 0.0
                             state.commit(state.committed.copy(videoVolume = next))

@@ -129,15 +129,33 @@ class Projects(private val context: Context) {
     companion object {
         const val COVER = "cover.jpg"
 
+        /** How long a video or sound is in seconds, or 0 if it can't be opened. */
         fun durationOf(context: Context, uri: Uri): Double {
             val r = MediaMetadataRetriever()
-            return try {
+            val said = try {
                 r.setDataSource(context, uri)
                 (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000.0
             } catch (_: Exception) {
                 0.0
             } finally {
                 r.release()
+            }
+            return if (said > 0) said else trackLength(context, uri)
+        }
+
+        /** Some files don't say their length up front; their tracks do. */
+        private fun trackLength(context: Context, uri: Uri): Double {
+            val x = android.media.MediaExtractor()
+            return try {
+                x.setDataSource(context, uri, null)
+                (0 until x.trackCount).maxOfOrNull { i ->
+                    val f = x.getTrackFormat(i)
+                    if (f.containsKey(android.media.MediaFormat.KEY_DURATION)) f.getLong(android.media.MediaFormat.KEY_DURATION) / 1_000_000.0 else 0.0
+                } ?: 0.0
+            } catch (_: Exception) {
+                0.0
+            } finally {
+                x.release()
             }
         }
     }

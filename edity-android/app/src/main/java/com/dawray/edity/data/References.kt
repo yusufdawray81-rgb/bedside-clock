@@ -24,7 +24,14 @@ class References(private val context: Context) {
     /** Copies a picked video in. Returns false if it couldn't be read. */
     fun add(uri: Uri): Boolean = runCatching {
         val file = File(root, "ref-${System.currentTimeMillis()}.mp4")
-        context.contentResolver.openInputStream(uri)!!.use { input -> file.outputStream().use { input.copyTo(it) } }
+        // Under another name until it's all here, so a copy that stops halfway never shows up as a video.
+        val part = File(root, file.name + ".part")
+        try {
+            context.contentResolver.openInputStream(uri)!!.use { input -> part.outputStream().use { input.copyTo(it) } }
+            check(part.renameTo(file))
+        } finally {
+            part.delete()
+        }
         writeCover(file)
         true
     }.getOrDefault(false)

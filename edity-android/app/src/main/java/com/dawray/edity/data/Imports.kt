@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.dawray.edity.edit.Projects
 import java.io.File
 
 /**
@@ -24,18 +25,50 @@ class Imports(private val context: Context) {
         }
     }
 
+    /** The videos that open, ready to use, and why the others don't (null when they all do). */
+    data class Picked(val videos: List<String>, val problem: String?)
+
+    /** Keeps access to picked videos and makes sure each one really opens, so a bad one is explained here and not halfway through an edit. */
+    fun open(uris: List<Uri>, onProgress: (done: Int) -> Unit = {}): Picked {
+        val good = mutableListOf<String>()
+        var full = false
+        uris.forEachIndexed { i, uri ->
+            onProgress(i)
+            val kept = bring(listOf(uri)).first()
+            var ok = Projects.durationOf(context, Uri.parse(kept)) > 0
+            var use = kept
+            // Some galleries hand over a link that reads fine but can't be jumped around in. A copy can.
+            if (!ok && Uri.parse(kept).scheme != "file") {
+                full = full || !room(uri)
+                runCatching { copy(uri, i) }.getOrNull()?.let { c ->
+                    if (Projects.durationOf(context, Uri.parse(c)) > 0) { use = c; ok = true } else File(Uri.parse(c).path!!).delete()
+                }
+            }
+            if (ok) good += use
+        }
+        return Picked(good, problem(uris.size, good.size, full))
+    }
+
+    private fun sizeOf(uri: Uri): Long = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
+        } ?: 0L
+    }.getOrDefault(0L)
+
+    /** Leaves at least 500 MB free for exports. */
+    private fun room(uri: Uri): Boolean = sizeOf(uri).let { it <= 0 || dir.usableSpace >= it + 500L * 1024 * 1024 }
+
     private fun copy(uri: Uri, i: Int): String? {
-        val size = runCatching {
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
-                if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
-            } ?: 0L
-        }.getOrDefault(0L)
-        // Leave at least 500 MB free for exports.
-        if (size > 0 && dir.usableSpace < size + 500L * 1024 * 1024) return null
+        if (!room(uri)) return null
         val ext = context.contentResolver.getType(uri)?.substringAfter('/')?.takeIf { it.length in 2..5 } ?: "mp4"
         val f = File(dir, "shared-${System.currentTimeMillis()}-$i.$ext")
         val tmp = File(dir, f.name + ".part")
-        context.contentResolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { input.copyTo(it, 1 shl 16) } } ?: return null
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { input.copyTo(it, 1 shl 16) } } ?: return null
+        } catch (e: Exception) {
+            tmp.delete()
+            throw e
+        }
         if (!tmp.renameTo(f)) return null
         return Uri.fromFile(f).toString()
     }
@@ -49,6 +82,19 @@ class Imports(private val context: Context) {
     }
 
     companion object {
+        /** What to say when some of the picked videos didn't open. */
+        fun problem(picked: Int, opened: Int, full: Boolean): String? {
+            if (opened >= picked) return null
+            val which = when {
+                opened > 0 -> "${picked - opened} of your $picked videos wouldn't open, so I left ${if (picked - opened == 1) "it" else "them"} out."
+                picked == 1 -> "That video wouldn't open."
+                else -> "Those videos wouldn't open."
+            }
+            val why = if (full) "Your phone is nearly full. Free up some space and try again."
+            else "If it's only in the cloud, open it in your gallery first so it downloads. Or pick it from your files instead."
+            return "$which $why"
+        }
+
         /** The videos in a share intent, or null if it isn't one. */
         fun fromIntent(intent: Intent?): List<Uri>? {
             if (intent == null) return null
