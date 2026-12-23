@@ -183,7 +183,8 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
         ExoPlayer.Builder(context).build().apply {
             addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
-                    say("I couldn't play a clip. Was it moved or deleted?")
+                    // 2000s are about reaching the file; the rest are about playing it.
+                    say(if (error.errorCode in 2000..2999) "I couldn't open a clip. Was it moved or deleted?" else "Your phone couldn't play a clip. If it was filmed in HDR, try one filmed with HDR off.")
                 }
             })
         }
