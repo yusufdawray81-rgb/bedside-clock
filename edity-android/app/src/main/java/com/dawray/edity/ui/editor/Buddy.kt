@@ -101,7 +101,7 @@ fun BuddySheet(
         BuddyJob("Remove pauses", "Cut the quiet gaps between sentences", Icons.Rounded.ContentCut, onRemovePauses),
         BuddyJob("Clean up my sound", "Less hiss, steady loud voice", Icons.Rounded.GraphicEq, onCleanSound),
         BuddyJob(if (plan.captions == null) "Add captions" else "Edit captions", "Words on screen, made on your phone", Icons.Rounded.ClosedCaption, onCaptions),
-        BuddyJob("Find photos", "Real ones from the web that match your words", Icons.Rounded.PhotoLibrary, onPhotos),
+        BuddyJob("Find photos", "Real ones that match what you say", Icons.Rounded.PhotoLibrary, onPhotos),
         BuddyJob(if (plan.hook == null) "Add a title" else "Change the title", "Big text in the first seconds", Icons.Rounded.TextFields, onTitle),
     )
     EditySheet(onDismissRequest = onDismiss) {
