@@ -20,10 +20,32 @@ object Tidy {
     fun words(words: List<Word>, names: List<String> = emptyList()): List<Word> {
         // "Dawud" fixes capitals; "dawood=Dawud" swaps what it hears for what you mean.
         val own = names.filter { it.isNotBlank() }.associate { n -> CleanCut.normalize(n.substringBefore('=')) to n.substringAfter('=').trim() }
-        return numbers(words).map { w ->
+        return numbers(stops(unquote(words))).map { w ->
             val key = CleanCut.normalize(w.text)
             val right = own[key] ?: spellings[key] ?: return@map w
             w.copy(text = swap(w.text, right))
+        }
+    }
+
+    /**
+     * The big speech model sometimes writes everything as "quoted speech". Quote marks
+     * look wrong in captions and hide where sentences end, so they go.
+     */
+    private fun unquote(words: List<Word>): List<Word> = words.mapNotNull { w ->
+        val text = w.text.filterNot { it in "\"\u201C\u201D\u201E\u00AB\u00BB\u266A" }.trim()
+        if (text.isEmpty()) null else if (text == w.text) w else w.copy(text = text)
+    }
+
+    /**
+     * Sometimes the model writes no full stops at all. Titles, takes and photos all go
+     * by sentence, so a long breath becomes the end of one. Normal punctuation is left alone.
+     */
+    private fun stops(words: List<Word>): List<Word> {
+        if (words.size < 8 || words.count { it.text.last() in ".?!" } * 14 >= words.size) return words
+        return words.mapIndexed { i, w ->
+            val next = words.getOrNull(i + 1)
+            val ends = next == null || next.src != w.src || next.t - w.end >= 0.8
+            if (ends && w.text.last().isLetterOrDigit()) w.copy(text = w.text + ".") else w
         }
     }
 

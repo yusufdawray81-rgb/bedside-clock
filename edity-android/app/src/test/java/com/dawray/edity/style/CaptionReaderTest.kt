@@ -41,6 +41,13 @@ class CaptionReaderTest {
         assertNull(CaptionReader.summarise(lines.filter { it.content == "@name" }, framesRead = 20))
     }
 
+    @Test fun aPlainWallIsNotACaptionBox() {
+        val wall = IntArray(60) { 0xFF907050.toInt() }
+        val mixed = IntArray(60) { if (it % 3 == 0) 0xFF907050.toInt() else 0xFF203040.toInt() }
+        assertNull(CaptionReader.box(wall, wall))
+        assertEquals(0xFF907050.toInt(), CaptionReader.box(wall, mixed))
+    }
+
     @Test fun readsWhiteWordWithBlackOutline() {
         val pixels = IntArray(100) { i -> when { i < 40 -> white; i < 55 -> black; else -> sky } }
         val ink = CaptionReader.word(pixels, sky)

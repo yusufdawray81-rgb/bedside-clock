@@ -301,6 +301,11 @@ object CaptionReader {
     /** Shadow strength 0..1 from how much dark edge there is. */
     fun shadowStrength(edge: Double): Double = (edge * 2.5).coerceIn(0.2, 1.0)
 
+    /** The same, but a plain wall behind the words isn't a box: a box stops, so further [out] the colour changes. */
+    fun box(ring: IntArray, out: IntArray): Int? = box(ring)?.takeIf { c ->
+        out.count { FrameMath.distance(it, c) < 30 } < out.size * 0.6
+    }
+
     /** Whether the ring around a line is a solid box (plain colour, very even). */
     fun box(ring: IntArray): Int? {
         if (ring.isEmpty()) return null

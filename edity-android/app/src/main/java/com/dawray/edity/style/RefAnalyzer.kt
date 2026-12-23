@@ -231,7 +231,8 @@ class RefAnalyzer(private val context: Context) {
             // The ring of pixels just outside the line is the background (or the caption box).
             val pad = (box.height() * 0.25f).toInt().coerceAtLeast(2)
             val ring = ring(frame, box.left - pad, box.top - pad, box.right + pad, box.bottom + pad)
-            val boxColor = CaptionReader.box(ring)
+            val far = box.height()
+            val boxColor = CaptionReader.box(ring, ring(frame, box.left - far, box.top - far, box.right + far, box.bottom + far))
             val bg = boxColor ?: CaptionReader.average(ring)
             class Read(val ink: WordInk, val sample: WordSample, val wordBox: Int?, val height: Int)
             val words = line.elements.mapNotNull { e ->
