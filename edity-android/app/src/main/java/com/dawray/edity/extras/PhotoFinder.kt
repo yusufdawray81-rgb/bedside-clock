@@ -17,12 +17,12 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class PhotoIndex(json: String) {
     @Serializable
-    private data class Entry(val u: String, val p: String, val a: String = "", val l: String, val t: String = "", val r: Double = 1.0)
+    private data class Entry(val u: String, val p: String, val a: String = "", val l: String, val t: String = "", val r: Double = 1.0, val s: String? = null)
 
     private val topics: Map<String, List<StockPhotos.Photo>> =
         Json { ignoreUnknownKeys = true }.decodeFromString<Map<String, List<Entry>>>(json).mapValues { (_, list) ->
             list.map { e ->
-                StockPhotos.Photo(id = "pick" + Integer.toHexString(e.u.hashCode()), url = e.u, thumbUrl = e.u, author = e.a, license = e.l, pageUrl = e.p, aspect = e.r, source = "Openverse", title = e.t)
+                StockPhotos.Photo(id = "pick" + Integer.toHexString(e.u.hashCode()), url = e.u, thumbUrl = e.s ?: e.u, author = e.a, license = e.l, pageUrl = e.p, aspect = e.r, source = if ("wikimedia" in e.p) "Wikimedia Commons" else "Openverse", title = e.t)
             }
         }
 

@@ -50,6 +50,12 @@ class CaptionOpsTest {
         assertNull(best("um so yeah"))
     }
 
+    @Test fun busyLibraryIsNotAnEmptyOne() {
+        assertTrue(StockPhotos.busy("{\"error\":{\"code\":\"cirrussearch-too-busy-error\",\"info\":\"x\"}}"))
+        assertTrue(StockPhotos.busy("{\"servedby\":\"x\",\"error\":{\"code\":\"maxlag\"}}"))
+        assertTrue(!StockPhotos.busy("{\"batchcomplete\":true,\"query\":{\"pages\":[{\"title\":\"error\"}]}}"))
+    }
+
     @Test fun picturesThatDontShowItAreLeftOut() {
         fun photo(title: String, w: Int = 1600) = StockPhotos.Photo(title, "u", "t", "", "CC0", "p", 1.0, "Openverse", title = title, width = w)
         assertEquals(0.0, StockPhotos.suits(photo("A cow in a field"), "prayer rug"), 1e-6)

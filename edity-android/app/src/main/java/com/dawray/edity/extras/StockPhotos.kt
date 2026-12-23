@@ -165,7 +165,15 @@ class StockPhotos(
     private fun get(url: String): String {
         val kept = cache?.let { File(it, "search-${Integer.toHexString(url.hashCode())}.json") }
         if (kept != null && kept.isFile && System.currentTimeMillis() - kept.lastModified() < 30L * 24 * 3600 * 1000) return kept.readText()
-        return online(url).also { body -> runCatching { cache?.mkdirs(); kept?.writeText(body) } }
+        // Wikimedia says "too busy" inside an ordinary answer. That isn't "nothing found", so ask again and never keep it.
+        var body = online(url)
+        for (wait in listOf(1500L, 4000L)) {
+            if (!busy(body)) break
+            Thread.sleep(wait)
+            body = online(url)
+        }
+        if (busy(body)) throw IOException("The photo library is busy.")
+        return body.also { runCatching { cache?.mkdirs(); kept?.writeText(body) } }
     }
 
     private fun online(url: String): String {
@@ -188,6 +196,8 @@ class StockPhotos(
         }
 
     companion object {
+        fun busy(body: String): Boolean = body.trimStart().startsWith("{\"error\"") || Regex("^\\{[^\\[]{0,200}\"error\":\\{\"code\"").containsMatchIn(body)
+
         const val USER_AGENT = "EdityVideoEditor/1.0 (Android)"
 
         /** Words in a title that mean it isn't a photo you'd want in a video. */

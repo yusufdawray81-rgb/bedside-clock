@@ -39,16 +39,16 @@ tap "Start editing"; shot app-2-home 4
 tap "AI editing"; shot app-3-ai 4
 tap "Normal editing"; shot app-4-normal 4
 tap "Carry on with"; sleep 8; tap "Play"; shot app-5-editor 3; tap "Pause"
-tap "Captions"; shot app-6-captions 4
+tap 'Captions"'; shot app-6-captions 4
 tap "Done"; sleep 2
 # The web photos, the way a person would use them.
-tap "Photos"; shot edit-1-photos 3
-tap "Search, like"; sleep 1; adb shell input text "rain"; adb shell input keyevent ENTER; shot edit-2-search 14
-adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 2
+tap 'Photos"'; shot edit-1-photos 3
+tap "reading book"; shot edit-2-search 14
+adb shell input keyevent BACK; sleep 2
 tap "[0-9] photos?\""; shot edit-3-picked 3
 tap "Swap"; shot edit-4-swap 14
 adb shell input keyevent BACK; sleep 2; tap "Delete one"; shot edit-5-deleted 2
-tap "Undo"; sleep 1; tap "Close"; sleep 1; tap "Title"; shot edit-6-title 3
+tap "Undo"; sleep 1; tap "Done"; sleep 1; tap 'Title"'; shot edit-6-title 3
 tap "Done"; sleep 2
 tap "Export"; sleep 3; tap "Export video"; shot app-7-exporting 5
 # Leaving in the middle: the export carries on, with its progress in the notifications.
