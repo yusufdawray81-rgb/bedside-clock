@@ -18,7 +18,7 @@ object MyStyle {
         stroke = 0.055,
         strokeColor = "#0A0A0A",
         shadow = 0.55,
-        size = 0.0555,
+        size = 0.0635,
         font = "inter",
         weight = 700,
         maxWords = 3,
@@ -33,7 +33,7 @@ object MyStyle {
 
     /** Big, white, lowercase serif, gone when the hook sentence is. */
     val title = TextStyle(
-        look = CaptionLook(text = "#FFFFFF", active = "#FFFFFF", outline = false, stroke = 0.0, shadow = 0.6, size = 0.0785, font = "tinos", weight = 400, lines = 1, animation = "none", highlight = "none"),
+        look = CaptionLook(text = "#FFFFFF", active = "#FFFFFF", outline = false, stroke = 0.0, shadow = 0.6, size = 0.0845, font = "tinos", weight = 400, lines = 1, animation = "none", highlight = "none"),
         y = 0.167,
         seconds = 3.3,
         lowercase = true,

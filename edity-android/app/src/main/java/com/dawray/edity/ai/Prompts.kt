@@ -31,7 +31,7 @@ object Prompts {
     fun readHook(answer: String): String? {
         val line = answer.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return null
         val clean = line.removePrefix("Title:").removePrefix("title:").replace(Regex("[#*_]"), "").trim().trim('"', '\u201C', '\u201D').trimEnd('.')
-        return clean.takeIf { it.isNotEmpty() }
+        return clean.takeIf { it.length > 3 }
     }
 
     fun photos(words: List<TimedWord>, count: Int, kinds: List<String> = emptyList()): String {

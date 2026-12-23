@@ -100,4 +100,16 @@ class SpeechTest {
     @Test fun stumblesAreCut() {
         assertEquals("So we need to go very very far.", kept(CleanCut.markStumbles(say("So we need we need to to go very very far."))))
     }
+
+    @Test fun tailOfAFumbledTakeGoesWithIt() {
+        fun w(text: String, from: Double) = text.split(" ").mapIndexed { i, x -> Word("c1", from + i * 0.3, 0.25, x) }
+        val src = listOf(Source("c1", "", 30.0))
+        val words = w("Make dhikr in the evening.", 0.0) + w("Spend one hour a day to something.", 2.0) + w("Bur-building something to some-t-dry.", 4.5) +
+            w("Spend one hour a day building something you care about.", 7.0)
+        val kept = CleanCut.markRetakes(src, words, CleanCut.Settings()).filter { it.cut == null }.joinToString(" ") { it.text }
+        assertEquals("Make dhikr in the evening. Spend one hour a day building something you care about.", kept)
+        // Something new said between two goes at a line stays.
+        val other = w("Spend one hour a day to something.", 2.0) + w("My brother taught me chess.", 4.5) + w("Spend one hour a day building something you care about.", 7.0)
+        assertEquals(true, CleanCut.markRetakes(src, other, CleanCut.Settings()).any { it.text == "chess." && it.cut == null })
+    }
 }

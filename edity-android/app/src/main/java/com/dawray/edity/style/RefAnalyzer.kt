@@ -50,11 +50,14 @@ class RefAnalyzer(private val context: Context) {
             val thumbs = ArrayList<FloatArray>(count)
             val faces = ArrayList<Box?>(count)
             val times = ArrayList<Double>(count)
+            // Every frame, small: exact cuts and photo cards.
+            val walk = FrameWalk.read(video, MAX_SECONDS) { p -> onProgress(0.3f * p) }
+            val base = if (walk != null) 0.3f else 0f
             val lines = mutableListOf<TextLine>()
             var read = 0
             var sat = 0.0; var bright = 0.0; var warm = 0.0
             for (i in 0 until count) {
-                onProgress(0.9f * i / count)
+                onProgress(base + (0.9f - base) * i / count)
                 val t = i * STEP
                 val frame = frame(r, t) ?: continue
                 thumbs += thumb(frame)
@@ -71,7 +74,16 @@ class RefAnalyzer(private val context: Context) {
             val n = thumbs.size.coerceAtLeast(1)
             val seen = thumbs.size * STEP
             val motion = FrameMath.motion(thumbs, STEP)
-            val found = Structure.pictures(thumbs, faces, STEP)
+            val fineCuts = walk?.let { Shots.cuts(it.thumbs, it.times) }
+            val roughCaptionY = CaptionReader.summarise(lines, read)?.second
+            val cards = walk?.let { Shots.cards(it.thumbs, it.times, fineCuts.orEmpty(), roughCaptionY) }
+            val found = if (cards == null) {
+                Structure.pictures(thumbs, faces, STEP)
+            } else {
+                (Structure.pictures(thumbs, faces, STEP, withCards = false) + cards.map { c ->
+                    PictureEvent(c.t, c.d, false, listOf(c.box.left, c.box.top, c.box.width, c.box.height)) to ((c.t + c.d / 2) / STEP).toInt()
+                }).sortedBy { it.first.t }
+            }
 
             // Label what each picture shows, from a frame in its middle.
             onProgress(0.93f)
@@ -87,7 +99,10 @@ class RefAnalyzer(private val context: Context) {
                 event.copy(labels = labels)
             }
             val captions = CaptionReader.summarise(lines, read)
-            val cuts = Structure.cutsWithoutPictures(motion.cuts, pictures, STEP)
+            val cuts = if (fineCuts != null) Structure.cutsWithoutPictures(fineCuts, pictures.filter { it.full }, STEP) else Structure.cutsWithoutPictures(motion.cuts, pictures, STEP)
+            val framing = Shots.framing(cuts, times.zip(faces), seen)
+            // A closer or wider shot on a cut is framing, not a punch-in.
+            val zooms = motion.zooms.filter { z -> cuts.none { kotlin.math.abs(it - z) <= STEP * 1.1 } }
             val title = Structure.title(lines, captions?.second, seen)
             val ending = Structure.ending(lines, captions?.second, seen)
 
@@ -96,7 +111,7 @@ class RefAnalyzer(private val context: Context) {
             val looked = if (cuts.size <= MAX_TRANSITIONS) cuts else cuts.indices.filter { it % ((cuts.size + MAX_TRANSITIONS - 1) / MAX_TRANSITIONS) == 0 }.map { cuts[it] }
             val transitions = looked.map { c ->
                 val frames = (0..TRANSITION_FRAMES).mapNotNull { k ->
-                    val t = c - STEP - 0.05 + k * (STEP + 0.1) / TRANSITION_FRAMES
+                    val t = c - (if (fineCuts != null) STEP / 2 else STEP) - 0.05 + k * (STEP + 0.1) / TRANSITION_FRAMES
                     frame(r, t.coerceAtLeast(0.0))?.let { f -> thumb(f).also { f.recycle() } }
                 }
                 val (kind, d) = Moments.transition(frames, (STEP + 0.1) / TRANSITION_FRAMES)
@@ -113,14 +128,14 @@ class RefAnalyzer(private val context: Context) {
                 val env = Moments.envelope(samples, SFX_RATE)
                 val normal = Moments.normalHigh(env)
                 val moments = cuts.map { c -> c to if (transitions.any { it.t == c && it.kind != "cut" }) "transition" else "cut" } +
-                    motion.zooms.map { it to "zoom" } + pictures.map { it.t to "picture" } + popups.map { it.t to "popup" }
+                    zooms.map { it to "zoom" } + pictures.map { it.t to "picture" } + popups.map { it.t to "popup" }
                 moments.mapNotNull { (t, on) -> Moments.sfxAt(env, t, normal)?.let { SfxEvent(t, on, it) } }
             }.orEmpty()
             onProgress(1f)
             return RefStats(
                 duration = seen,
                 cuts = cuts,
-                zoomsPerMinute = if (seen > 0) motion.zooms.size / (seen / 60.0) else 0.0,
+                zoomsPerMinute = if (seen > 0) zooms.size / (seen / 60.0) else 0.0,
                 zoomScale = StyleLearner.median(motion.zoomScales),
                 caption = captions?.first,
                 captionY = captions?.second,
@@ -131,7 +146,10 @@ class RefAnalyzer(private val context: Context) {
                 saturation = sat / n,
                 brightness = bright / n,
                 warmth = warm / n,
-                zooms = motion.zooms,
+                zooms = zooms,
+                framing = framing,
+                cluster = cards?.let(Shots::cluster) ?: 1,
+                pause = sound?.let { s -> Shots.pause(com.dawray.edity.plan.Speech.spans(com.dawray.edity.plan.Speech.levels(s, SFX_RATE)), seen) },
                 transitions = transitions,
                 popups = popups,
                 sfx = sfx,
@@ -227,8 +245,9 @@ class RefAnalyzer(private val context: Context) {
             }
             if (words.isEmpty()) return@mapNotNull null
             val inks = words.map { it.ink }
-            val main = inks.groupingBy { CaptionReader.quantise(it.color) }.eachCount().maxByOrNull { it.value }!!.key
-            val accent = inks.map { CaptionReader.quantise(it.color) }.firstOrNull { FrameMath.distance(it, main) > 90 }
+            val waiting = CaptionReader.waiting(inks.map { it.color })
+            val main = if (waiting != null) CaptionReader.quantise(inks.first().color) else inks.groupingBy { CaptionReader.quantise(it.color) }.eachCount().maxByOrNull { it.value }!!.key
+            val accent = if (waiting != null) null else inks.map { CaptionReader.quantise(it.color) }.firstOrNull { FrameMath.distance(it, main) > 90 }
             val letters = line.text.filter { it.isLetter() }
             val outline = inks.count { it.outline } * 2 >= inks.size
             val shadow = !outline && inks.count { it.shadow } * 2 >= inks.size
@@ -261,6 +280,7 @@ class RefAnalyzer(private val context: Context) {
                 wordBox = words.firstNotNullOfOrNull { it.wordBox },
                 bigWord = words.size >= 2 && heights.last() > medianH * 1.25,
                 centerX = box.exactCenterX().toDouble() / w,
+                waiting = waiting,
             )
         }
         return CaptionReader.stack(found, w.toDouble() / h)

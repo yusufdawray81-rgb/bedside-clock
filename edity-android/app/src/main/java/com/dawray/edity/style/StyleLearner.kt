@@ -32,6 +32,8 @@ object StyleLearner {
             look = captionLook(titles.map { it.look }),
             y = round(median(titles.map { it.y })!!),
             seconds = round(median(titles.map { it.to })!!.coerceIn(1.5, 6.0)),
+            lowercase = titles.count { it.lowercase } * 2 > titles.size,
+            withHook = titles.all { it.from < 0.7 && it.to < 6.0 },
         ) else null
         val ending = if (endings.isNotEmpty() && endings.size * 2 >= stats.size) {
             val words = endings.groupingBy { it.text.lowercase() }.eachCount().maxByOrNull { it.value }!!.key
@@ -56,6 +58,9 @@ object StyleLearner {
             title = title,
             ending = ending,
             pictures = pictures(stats),
+            framing = framing(stats),
+            pause = median(stats.mapNotNull { it.pause }) ,
+            builtIn = false,
             transitions = transitions(stats),
             popups = popups(stats),
             sfx = sfx(stats),
@@ -73,6 +78,21 @@ object StyleLearner {
         )
     }
 
+    /**
+     * Closer and wider shots, copied from the reference nearest the usual pace:
+     * its own order of shot sizes, not an average of several videos. Null when
+     * the references hold one size (then punch-ins are used, if they have any).
+     */
+    fun framing(stats: List<RefStats>): com.dawray.edity.look.FramingStyle? {
+        val moving = stats.filter { s -> s.framing?.let { f -> f.size >= 3 && f.count { it >= 1.06 } * 5 >= f.size } == true }
+        if (moving.isEmpty() || moving.size * 2 < stats.size) return null
+        fun shot(s: RefStats) = s.duration / (s.cuts.size + 1)
+        val usual = median(moving.map(::shot))!!
+        val pick = moving.minByOrNull { abs(shot(it) - usual) }!!
+        val scales = pick.framing!!.map { if (it < 1.04) 1.0 else round(it.coerceAtMost(1.35)) }
+        return com.dawray.edity.look.FramingStyle(scales = scales, shot = round(shot(pick).coerceIn(0.8, 12.0)), pushOpening = pick.zooms.any { it < 1.5 })
+    }
+
     /** How pictures are used across the references. */
     fun pictures(stats: List<RefStats>): PictureStyle {
         val events = stats.flatMap { it.pictures }
@@ -80,12 +100,13 @@ object StyleLearner {
         val cards = events.filter { !it.full }
         val inIntro = stats.sumOf { s -> s.pictures.count { it.t < Structure.introLength(s.duration) } }
         return PictureStyle(
-            perMinute = round(median(stats.map { it.pictures.size / (it.duration / 60.0).coerceAtLeast(0.1) })!!.coerceIn(0.0, 12.0)),
+            perMinute = round(median(stats.map { it.pictures.size / (it.duration / 60.0).coerceAtLeast(0.1) })!!.coerceIn(0.0, 40.0)),
             full = events.count { it.full } * 2 > events.size,
             box = if (cards.isEmpty()) null else (0 until 4).map { k -> round(median(cards.map { it.box[k] })!!) },
             seconds = round(median(events.map { it.d })!!.coerceIn(0.6, 6.0)),
             inIntro = inIntro >= events.size * 0.2,
             labels = events.flatMap { it.labels }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(5).map { it.key },
+            cluster = median(stats.filter { it.pictures.isNotEmpty() }.map { it.cluster.toDouble() })!!.roundToInt().coerceIn(1, 3),
         )
     }
 
@@ -173,13 +194,18 @@ object StyleLearner {
             highlight = mode(looks.map { it.highlight }),
             activeBox = mode(looks.map { it.activeBox }),
             letterSpacing = round(median(looks.map { it.letterSpacing })!!),
+            dim = mode(looks.map { it.dim }),
+            phrases = looks.count { it.phrases } * 2 > looks.size,
+            keepStops = looks.count { it.keepStops } * 2 > looks.size,
         )
     }
 
     /** A filter-free colour grade that leans the way the references do (kept gentle). */
     fun grade(saturation: Double, brightness: Double, warmth: Double): Grade {
-        // Everyday phone video sits near saturation 0.35, brightness 0.5, warmth 0.05.
-        fun gentle(x: Double) = round((x).coerceIn(-0.35, 0.35))
+        // Everyday phone video sits near saturation 0.35, brightness 0.5, warmth 0.05. A video
+        // filmed in a dark room is dark because of the room, not the edit, so only lean a little:
+        // copying that in full would turn the owner's next video muddy.
+        fun gentle(x: Double) = round((x * 0.4).coerceIn(-0.12, 0.12))
         return when {
             saturation < 0.06 -> Grade(filter = "mono")
             else -> Grade(

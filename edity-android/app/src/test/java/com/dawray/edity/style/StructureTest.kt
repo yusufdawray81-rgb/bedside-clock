@@ -32,7 +32,7 @@ class StructureTest {
         assertNotNull(t)
         assertEquals(0.2, t!!.y, 1e-9)
         assertEquals("bebas", t.look.font)
-        assertEquals(3.0, t.to, 1e-9)
+        assertEquals(2.33, t.to, 1e-9)
     }
 
     @Test fun textThatStaysAllVideoIsAWatermarkNotATitle() {

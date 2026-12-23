@@ -214,9 +214,22 @@ object CleanCut {
             val most = takes.maxOf { list[it].tokens.size }.coerceAtLeast(1)
             val best = takes.maxWithOrNull(compareBy<Int>({ takeScore(list[it], words, most) }, { it }))!!
             takes.filter { it != best }.forEach { cutIdx += list[it].indices }
+            // The tail of a fumbled take, written down as a sentence of its own ("...to something.
+            // Building something to some...") goes with it: it sits between the takes and says nothing new.
+            val first = takes.min()
+            for (k in first + 1 until best) {
+                if (k in takes || list[best].start - list[k].start > 10.0) continue
+                val said = (list[first].tokens + list[best].tokens).toSet()
+                val known = list[k].tokens.count { t -> said.any { near(t, it) } }
+                if (known >= 2 && known * 4 >= list[k].tokens.size * 3) cutIdx += list[k].indices
+            }
         }
         return words.mapIndexed { i, w -> if (i in cutIdx && w.cut == null) w.copy(cut = "retake") else w }
     }
+
+    /** The same word, or a mumbled piece of it ("bur-building", "some-"). */
+    private fun near(a: String, b: String): Boolean =
+        a == b || (min(a.length, b.length) >= 4 && (b in a || a in b || a.take(4) == b.take(4)))
 
     /** How good one take is: complete, finished, few ums, no stumbling pauses. Rounded so near-ties go to the later take. */
     fun takeScore(take: Sentence, words: List<Word>, mostTokens: Int): Double {

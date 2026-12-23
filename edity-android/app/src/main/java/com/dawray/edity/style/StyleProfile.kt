@@ -16,6 +16,8 @@ data class TextBlock(
     /** Seconds from the start of the video when it shows up and goes. */
     val from: Double,
     val to: Double,
+    /** Written in all small letters. */
+    val lowercase: Boolean = false,
 )
 
 /** A picture shown in a reference video: a cut-away that fills the frame, or a card over the speaker. */
@@ -63,6 +65,12 @@ data class RefStats(
     val heard: Boolean = false,
     /** Film looks seen all through it (preset library ids: "vignette", "letterbox"). */
     val looks: List<String> = emptyList(),
+    /** How close each shot is (1.0 is the widest the video gets), or null if there's no face to tell by. */
+    val framing: List<Double>? = null,
+    /** The longest silence it leaves between words, or null if it never goes quiet. */
+    val pause: Double? = null,
+    /** Photos shown side by side when a group is complete. */
+    val cluster: Int = 1,
 )
 
 /** How cuts go from shot to shot: share of cuts for each transition kind (the rest are plain cuts). */
@@ -210,7 +218,7 @@ data class StyleProfile(
     companion object {
         const val ID = "mine"
         /** Bump when the measurements change, so reference videos are studied again. */
-        const val STATS_VERSION = 4
+        const val STATS_VERSION = 5
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
         fun fromJson(text: String): StyleProfile = json.decodeFromString(serializer(), text)
         fun statsFromJson(text: String): RefStats = json.decodeFromString(RefStats.serializer(), text)
