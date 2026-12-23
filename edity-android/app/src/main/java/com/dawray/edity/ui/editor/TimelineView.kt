@@ -57,20 +57,21 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.dawray.edity.edit.TimelineOps
 import com.dawray.edity.plan.AudioClip
 import com.dawray.edity.plan.EditPlan
 import com.dawray.edity.plan.Layer
 import com.dawray.edity.plan.Segment
+import com.dawray.edity.ui.components.press
 import com.dawray.edity.ui.theme.EdityColors
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 private val RulerH = 20.dp
-private val LaneH = 36.dp
-private val AddRowH = 40.dp
+private val LaneH = 32.dp
+private val AddRowH = 44.dp
+private val GapH = 6.dp
 private val FilmH = 44.dp
 private val WaveH = 20.dp
 private val TileW = 32.dp
@@ -80,9 +81,13 @@ private val HandleW = 14.dp
 const val MIN_PPS = 12f
 const val MAX_PPS = 600f
 
+/** How tall the whole timeline is; the editor shows a part of it and scrolls the rest. */
+fun timelineHeight(plan: EditPlan): Dp =
+    RulerH + FilmH + WaveH + GapH + LaneH * (TimelineOps.audioLanes(plan.audioClips).size + TimelineOps.layerLanes(plan.layers).size) + AddRowH
+
 /**
- * The timeline: a fixed playhead in the middle, the audio track above and the
- * clips below. Scrolling moves time under the playhead; pinching zooms.
+ * The timeline: a fixed playhead in the middle, the clips on top and everything
+ * laid over them (text, photos, sounds) below. Scrolling moves time under the playhead; pinching zooms.
  */
 @Composable
 fun TimelineView(
@@ -136,6 +141,22 @@ fun TimelineView(
                     .pointerInput(Unit) { detectTapGestures { state.selection = null } },
             ) {
                 Ruler(halfPx, pps, plan.duration, Modifier.fillMaxWidth().height(RulerH))
+                Box(Modifier.fillMaxWidth().height(FilmH + WaveH)) {
+                    val starts = TimelineOps.starts(plan)
+                    plan.segments.forEachIndexed { i, seg ->
+                        val uri = plan.sources.firstOrNull { it.id == seg.src }?.uri ?: return@forEachIndexed
+                        ClipBox(
+                            state = state,
+                            index = i,
+                            seg = seg,
+                            uri = uri,
+                            cache = cache,
+                            pps = pps,
+                            modifier = Modifier.offset(x = xDp(starts[i])).width(wDp(seg.out - seg.`in`)).fillMaxHeight(),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(GapH))
                 // Text, stickers, photos and doodles; overlapping ones get their own row.
                 layerLanes.forEach { lane ->
                     Box(Modifier.fillMaxWidth().height(LaneH).padding(vertical = 2.dp)) {
@@ -164,30 +185,16 @@ fun TimelineView(
                     }
                 }
                 Spacer(Modifier.height(AddRowH))
-                Box(Modifier.fillMaxWidth().height(FilmH + WaveH)) {
-                    val starts = TimelineOps.starts(plan)
-                    plan.segments.forEachIndexed { i, seg ->
-                        val uri = plan.sources.firstOrNull { it.id == seg.src }?.uri ?: return@forEachIndexed
-                        ClipBox(
-                            state = state,
-                            index = i,
-                            seg = seg,
-                            uri = uri,
-                            cache = cache,
-                            pps = pps,
-                            modifier = Modifier.offset(x = xDp(starts[i])).width(wDp(seg.out - seg.`in`)).fillMaxHeight(),
-                        )
-                    }
-                }
             }
         }
 
         // Fixed parts that don't scroll: "Add audio" next to the playhead, mute on the left, + on the right.
-        val addRowTop = RulerH + LaneH * (lanes.size + layerLanes.size)
+        val videoTop = RulerH
+        val addRowTop = videoTop + FilmH + WaveH + GapH + LaneH * (lanes.size + layerLanes.size)
         Row(
             Modifier
-                .offset(x = half + 8.dp, y = addRowTop + 4.dp)
-                .height(AddRowH - 8.dp)
+                .offset(x = half + 6.dp, y = addRowTop)
+                .height(AddRowH)
                 .clip(RoundedCornerShape(12.dp))
                 .clickable(onClick = onAddAudio)
                 .padding(horizontal = 10.dp),
@@ -197,7 +204,6 @@ fun TimelineView(
             Spacer(Modifier.width(6.dp))
             Text("Add audio", style = MaterialTheme.typography.labelMedium, color = EdityColors.Muted)
         }
-        val videoTop = addRowTop + AddRowH
         Box(
             Modifier
                 .offset(y = videoTop)
@@ -219,9 +225,9 @@ fun TimelineView(
                 .align(Alignment.TopEnd)
                 .offset(x = (-12).dp, y = videoTop + (FilmH + WaveH - 44.dp) / 2)
                 .size(44.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(EdityColors.Cream)
-                .clickable(onClick = onAddClips),
+                .press(scale = 0.9f, onClick = onAddClips)
+                .clip(CircleShape)
+                .background(EdityColors.Cream),
             contentAlignment = Alignment.Center,
         ) {
             Icon(Icons.Rounded.Add, contentDescription = "Add clips", tint = EdityColors.Navy)
@@ -232,7 +238,7 @@ fun TimelineView(
             Modifier
                 .align(Alignment.TopCenter)
                 .width(2.dp)
-                .height(videoTop + FilmH + WaveH + 8.dp)
+                .height(addRowTop + AddRowH - 6.dp)
                 .background(EdityColors.Cream),
         )
         Box(
@@ -283,9 +289,9 @@ private fun ClipBox(state: EditorState, index: Int, seg: Segment, uri: String, c
     Box(
         modifier
             .padding(horizontal = 1.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(9.dp))
             .background(EdityColors.Surface)
-            .then(if (selected) Modifier.border(2.dp, EdityColors.Golden, RoundedCornerShape(8.dp)) else Modifier)
+            .then(if (selected) Modifier.border(2.dp, EdityColors.Golden, RoundedCornerShape(9.dp)) else Modifier)
             .pointerInput(Unit) { detectTapGestures { state.selection = Selection.Clip(currentIndex) } },
     ) {
         Column(Modifier.fillMaxSize()) {
@@ -432,9 +438,9 @@ private fun ItemBox(
     Box(
         modifier
             .padding(horizontal = 1.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(9.dp))
             .background(color)
-            .then(if (selected) Modifier.border(2.dp, EdityColors.Golden, RoundedCornerShape(8.dp)) else Modifier)
+            .then(if (selected) Modifier.border(2.dp, EdityColors.Golden, RoundedCornerShape(9.dp)) else Modifier)
             .pointerInput(Unit) { detectTapGestures { currentSelect() } }
             .then(if (!selected) Modifier else Modifier.dragging(state) { p, dx -> currentMove(p, (dx / currentPps).toDouble()) }),
     ) {

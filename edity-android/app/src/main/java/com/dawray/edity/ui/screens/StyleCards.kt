@@ -3,9 +3,22 @@ package com.dawray.edity.ui.screens
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.rotate
+import com.dawray.edity.data.AppPrefs
+import com.dawray.edity.data.SettingsStore
+import com.dawray.edity.ui.components.*
+import com.dawray.edity.ui.theme.EditySpace
+import com.dawray.edity.ui.theme.Motion
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,14 +26,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -36,7 +45,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dawray.edity.ai.Brain
 import com.dawray.edity.ai.BrainDownload
@@ -44,93 +52,158 @@ import com.dawray.edity.ai.JobState
 import com.dawray.edity.ai.StyleLearning
 import com.dawray.edity.data.Format
 import com.dawray.edity.data.References
-import com.dawray.edity.look.CaptionStyles
 import com.dawray.edity.style.StyleLearner
 import com.dawray.edity.style.StyleProfile
 import com.dawray.edity.style.StyleStore
-import com.dawray.edity.ui.components.GoldenButton
 import com.dawray.edity.ui.theme.EdityColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-/** What Edi learned from your reference videos and fixes, and the button to (re)learn it. */
+/** Whose look AI edits get, the videos to copy from, and what Edi measured in them. */
 @Composable
-fun StyleCard(refsVersion: Int, modifier: Modifier = Modifier) {
+fun StyleSection(settings: SettingsStore) {
     val context = LocalContext.current
     val learning by StyleLearning.state.collectAsState()
     val version by StyleLearning.version.collectAsState()
+    var refsVersion by remember { mutableIntStateOf(0) }
+    var source by remember { mutableStateOf(settings.prefs.styleSource) }
     var profile by remember { mutableStateOf<StyleProfile?>(null) }
     var needsLearning by remember { mutableStateOf(false) }
-    var refCount by remember { mutableIntStateOf(0) }
-    LaunchedEffect(version, refsVersion, learning is JobState.Running) {
-        withContext(Dispatchers.IO) {
-            val store = StyleStore(context)
-            profile = store.load()?.takeIf { it.learned }
-            needsLearning = store.needsLearning()
-            refCount = References(context).list().size
-        }
+    var refs by remember { mutableStateOf<List<String>>(emptyList()) }
+    var open by rememberSaveable { mutableStateOf(false) }
+    // Studied by itself once per choice; after a failure it waits for a tap.
+    val tried = remember { mutableSetOf<String>() }
+
+    fun choose(next: String) {
+        source = next
+        settings.prefs.styleSource = next
     }
-    Card(modifier) {
-        Text("What I've learned", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(8.dp))
-        val p = profile
-        if (p == null) {
-            Text(
-                if (refCount == 0) "Add a few videos above, then I'll study how they're edited." else "Tap below and I'll study your videos. It takes a minute or two each.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = EdityColors.Muted,
+    LaunchedEffect(version, refsVersion, source, learning is JobState.Running) {
+        val chosen = source
+        val list = withContext(Dispatchers.IO) { References(context).list().map { it.file.nameWithoutExtension } }
+        refs = list
+        // The copied video was removed: back to the built-in style.
+        if (chosen.startsWith(AppPrefs.STYLE_REF) && chosen.removePrefix(AppPrefs.STYLE_REF) !in list || chosen == AppPrefs.STYLE_MIX && list.isEmpty()) {
+            choose(AppPrefs.STYLE_HOUSE)
+            return@LaunchedEffect
+        }
+        withContext(Dispatchers.IO) {
+            val store = StyleStore(context, chosen)
+            profile = store.load()
+            needsLearning = store.needsLearning()
+        }
+        if (needsLearning && learning !is JobState.Running && tried.add("$chosen/${list.size}")) StyleLearning.start(context)
+    }
+
+    val copying = source.startsWith(AppPrefs.STYLE_REF)
+    Column(Modifier.padding(horizontal = EditySpace.edge)) {
+        GroupTitle("Style")
+        Group {
+            GroupRow(
+                "My style",
+                detail = "Tight cuts, three-word captions, a lowercase serif title and groups of real photos.",
+                end = if (source == AppPrefs.STYLE_HOUSE) RowEnd.Check else RowEnd.Empty,
+                onClick = { choose(AppPrefs.STYLE_HOUSE) },
             )
-        } else {
-            Text(p.feel, style = MaterialTheme.typography.bodyLarge)
-            Spacer(Modifier.height(12.dp))
-            p.caption?.let { CaptionSample(it, p.captionY) }
-            Fact("Mood", p.mood.ifBlank { "steady" })
-            Fact("Cuts", "every ${fmt(p.introShot)} s at the start, ${fmt(p.middleShot)} s in the middle, ${fmt(p.outroShot)} s at the end")
-            Fact("Zooms", if (p.zoomsPerMinute < 0.5) "none" else "${fmt(p.zoomsPerMinute)} a minute, ${((p.zoomScale - 1) * 100).roundToInt()}% in")
-            Fact("Captions", p.caption?.let { captionFacts(it) } ?: "none")
-            Fact(
-                "Pictures",
-                if (p.pictures.perMinute < 0.5) "none" else
-                    "${fmt(p.pictures.perMinute)} a minute, ${if (p.pictures.full) "full screen" else "as a card"}, ${fmt(p.pictures.seconds)} s each" +
-                        (if (p.pictures.labels.isNotEmpty()) " (${p.pictures.labels.take(3).joinToString(", ").lowercase()})" else ""),
+            RowLine()
+            GroupRow(
+                "Copy one video",
+                detail = when {
+                    refs.isEmpty() -> "Add a video below, then I can copy how it's edited."
+                    copying -> "Copying the one with the gold ring. Tap another to switch."
+                    else -> "Match one of the videos below as closely as I can."
+                },
+                end = if (copying) RowEnd.Check else RowEnd.Empty,
+                enabled = refs.isNotEmpty(),
+                titleColor = if (refs.isEmpty()) EdityColors.Muted else EdityColors.Cream,
+                onClick = { if (!copying) choose(AppPrefs.STYLE_REF + refs.last()) },
             )
-            p.captionPreset?.let { id -> com.dawray.edity.presets.PresetLibrary.caption(id)?.let { Fact("Closest preset", it.name) } }
-            Fact(
-                "Transitions",
-                p.transitions.share.filter { it.value >= 0.03 }.entries.sortedByDescending { it.value }.joinToString(", ") {
-                    "${com.dawray.edity.presets.PresetLibrary.transition(it.key).name.lowercase()} on ${(it.value * 100).roundToInt()}% of cuts"
-                }.ifBlank { "plain cuts" },
+            RowLine()
+            GroupRow(
+                "Mix all my videos",
+                detail = "An average of everything below.",
+                end = if (source == AppPrefs.STYLE_MIX) RowEnd.Check else RowEnd.Empty,
+                enabled = refs.isNotEmpty(),
+                titleColor = if (refs.isEmpty()) EdityColors.Muted else EdityColors.Cream,
+                onClick = { choose(AppPrefs.STYLE_MIX) },
             )
-            Fact("Pop-up words", if (p.popups.perMinute < 0.5) "none" else "${fmt(p.popups.perMinute)} a minute, ${fmt(p.popups.seconds)} s each")
-            Fact(
-                "Sound effects",
-                if (!p.sfx.learned) "my usual (whoosh on zooms, pop on pictures)" else
-                    p.sfx.rate.filter { it.value >= 0.1 }.entries.joinToString(", ") { (on, r) -> "${p.sfx.sound[on] ?: "pop"} on ${(r * 100).roundToInt()}% of ${on}s" }.ifBlank { "hardly any" },
-            )
-            Fact("Opening", if (p.title != null) "a title for ${fmt(p.title.seconds)} s" else "straight in, no title")
-            Fact("Ending", p.ending?.let { "\u201C${it.text}\u201D for the last ${fmt(it.seconds)} s" } ?: "no closing line")
-            Fact("Colour", if (p.grade.isNeutral) "natural" else if (p.grade.filter != "none") p.grade.filter else "tuned")
-            Fact("Learned from", "${p.references} video${if (p.references == 1) "" else "s"} and ${p.fixes} fix${if (p.fixes == 1) "" else "es"}")
         }
         Spacer(Modifier.height(16.dp))
+    }
+    ReferenceRow(
+        Modifier.fillMaxWidth(),
+        selected = source.removePrefix(AppPrefs.STYLE_REF).takeIf { copying },
+        onSelect = { choose(AppPrefs.STYLE_REF + it) },
+        onChanged = { refsVersion++ },
+    )
+    Column(Modifier.padding(horizontal = EditySpace.edge)) {
+        GroupNote("Videos whose editing you love. I study the captions, cuts, shot sizes, pictures, sound effects and colour, but not the music.")
         when (val s = learning) {
-            is JobState.Running -> Progress(s.progress, s.line)
-            else -> {
-                if (s is JobState.Failed) {
-                    Text(s.message, style = MaterialTheme.typography.bodyMedium, color = EdityColors.Danger)
-                    Spacer(Modifier.height(8.dp))
-                }
-                if (refCount > 0 && (needsLearning || p == null)) {
-                    OutlinedButton(onClick = { StyleLearning.start(context) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (p == null) "Learn my style" else "Update my style", color = EdityColors.Golden)
+            is JobState.Running -> Panel { Progress(s.progress, s.line) }
+            is JobState.Failed -> Panel {
+                Text(s.message, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(12.dp))
+                QuietButton("Try again", onClick = { StyleLearning.start(context) })
+            }
+            JobState.Idle -> {}
+        }
+        profile?.takeIf { it.learned || it.builtIn }?.let { p ->
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(EditySpace.radius)).background(EdityColors.Surface).animateContentSize(Motion.smooth())) {
+                Row(
+                    Modifier.clickable { open = !open }.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("What this style does", style = MaterialTheme.typography.titleMedium)
+                        Text(p.feel, style = MaterialTheme.typography.bodySmall, color = EdityColors.Muted, modifier = Modifier.padding(top = 2.dp))
                     }
-                } else if (p != null) {
-                    TextButton(onClick = { StyleLearning.reset(context) }) { Text("Start learning over", color = EdityColors.Muted) }
+                    val turn by animateFloatAsState(if (open) 180f else 0f, Motion.smooth(), label = "chevron")
+                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = if (open) "Show less" else "Show more", tint = EdityColors.Muted, modifier = Modifier.padding(start = 12.dp).rotate(turn))
+                }
+                if (open) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+                    StyleFacts(p)
+                    if (!p.builtIn || p.fixes > 0) TextAction("Start over", { tried.clear(); StyleLearning.reset(context) }, Modifier.offset(x = (-10).dp), color = EdityColors.Danger)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun StyleFacts(p: StyleProfile) {
+    p.caption?.let { CaptionSample(it, p.captionY) }
+    Fact("Cuts", "every ${fmt(p.introShot)} s at the start, ${fmt(p.middleShot)} s in the middle, ${fmt(p.outroShot)} s at the end")
+    p.framing?.takeIf { f -> f.scales.any { it > 1.03 } }?.let { f -> Fact("Shot sizes", "wide and closer in turn, up to ${((f.scales.max() - 1) * 100).roundToInt()}% closer") }
+    Fact("Slow zooms", if (p.zoomsPerMinute < 0.5) "none" else "${fmt(p.zoomsPerMinute)} a minute, ${((p.zoomScale - 1) * 100).roundToInt()}% in")
+    Fact("Captions", p.caption?.let { captionFacts(it) } ?: "none")
+    Fact(
+        "Pictures",
+        if (p.pictures.perMinute < 0.5) "none" else
+            "${if (p.pictures.full) "full screen" else if (p.pictures.cluster > 1) "in groups of ${p.pictures.cluster}" else "as a card"}, ${fmt(p.pictures.seconds)} s each" +
+                (if (p.pictures.labels.isNotEmpty()) " (${p.pictures.labels.take(3).joinToString(", ").lowercase()})" else ""),
+    )
+    Fact(
+        "Transitions",
+        p.transitions.share.filter { it.value >= 0.03 }.entries.sortedByDescending { it.value }.joinToString(", ") {
+            "${com.dawray.edity.presets.PresetLibrary.transition(it.key).name.lowercase()} on ${(it.value * 100).roundToInt()}% of cuts"
+        }.ifBlank { "plain cuts" },
+    )
+    Fact("Pop-up words", if (p.popups.perMinute < 0.5) "none" else "${fmt(p.popups.perMinute)} a minute, ${fmt(p.popups.seconds)} s each")
+    Fact(
+        "Sounds",
+        if (!p.sfx.learned) "whoosh on zooms, pop on pictures" else
+            p.sfx.rate.filter { it.value >= 0.1 }.entries.joinToString(", ") { (on, r) -> "${p.sfx.sound[on] ?: "pop"} on ${(r * 100).roundToInt()}% of ${on}s" }.ifBlank { "hardly any" },
+    )
+    Fact("Opening", p.title?.let { if (it.withHook) "a title while you say the hook" else "a title for ${fmt(it.seconds)} s" } ?: "straight in, no title")
+    Fact("Ending", p.ending?.let { "\u201C${it.text}\u201D for the last ${fmt(it.seconds)} s" } ?: "no closing line")
+    Fact("Colour", if (p.grade.isNeutral) "natural" else if (p.grade.filter != "none") p.grade.filter else "tuned")
+    val from = listOfNotNull(
+        if (p.builtIn) "the edit you showed me" else if (p.references > 0) "${p.references} video${if (p.references == 1) "" else "s"}" else null,
+        if (p.fixes > 0) "${p.fixes} fix${if (p.fixes == 1) "" else "es"} of yours" else null,
+    )
+    if (from.isNotEmpty()) Fact("Learned from", from.joinToString(" and "))
 }
 
 /** Edi's brain: download it once to let Edi write titles, pick photos and understand requests. */
@@ -147,9 +220,7 @@ fun BrainCard(modifier: Modifier = Modifier) {
         ready = brain.isReady
         partial = brain.partialBytes
     }
-    Card(modifier) {
-        Text("Edi's brain", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(8.dp))
+    Panel(modifier) {
         when {
             ready -> {
                 Text(
@@ -157,11 +228,11 @@ fun BrainCard(modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = EdityColors.Muted,
                 )
-                TextButton(onClick = { confirmDelete = true }) { Text("Remove to free ${Brain.SIZE_LABEL}", color = EdityColors.Muted) }
+                TextAction("Remove to free ${Brain.SIZE_LABEL}", { confirmDelete = true }, Modifier.offset(x = (-10).dp), color = EdityColors.Muted)
             }
             state is JobState.Running -> {
                 Progress((state as JobState.Running).progress, "Downloading… keep Edity open")
-                TextButton(onClick = { BrainDownload.pause() }) { Text("Pause", color = EdityColors.Muted) }
+                TextAction("Pause", { BrainDownload.pause() }, Modifier.offset(x = (-10).dp), color = EdityColors.Muted)
             }
             else -> {
                 Text(
@@ -174,9 +245,7 @@ fun BrainCard(modifier: Modifier = Modifier) {
                     Text(it.message, style = MaterialTheme.typography.bodyMedium, color = EdityColors.Danger)
                 }
                 Spacer(Modifier.height(12.dp))
-                OutlinedButton(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (partial > 0) "Carry on downloading (${Format.size(partial)} done)" else "Download Edi's brain", color = EdityColors.Golden)
-                }
+                QuietButton(if (partial > 0) "Carry on downloading (${Format.size(partial)} done)" else "Download Edi's brain", onClick = { confirm = true })
             }
         }
     }
@@ -184,8 +253,8 @@ fun BrainCard(modifier: Modifier = Modifier) {
         val wifi = remember { onWifi(context) }
         AlertDialog(
             onDismissRequest = { confirm = false },
-            containerColor = EdityColors.Surface,
-            title = { Text("Download ${Brain.SIZE_LABEL}?", style = MaterialTheme.typography.titleMedium) },
+            containerColor = EdityColors.Sheet,
+            title = { Text("Download ${Brain.SIZE_LABEL}?", style = MaterialTheme.typography.titleLarge) },
             text = {
                 Text(
                     (if (wifi) "" else "You're not on Wi-Fi, so this will use your mobile data. ") +
@@ -193,35 +262,35 @@ fun BrainCard(modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
-            confirmButton = { TextButton(onClick = { confirm = false; BrainDownload.start(context) }) { Text("Download", color = EdityColors.Golden) } },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Not now", color = EdityColors.Muted) } },
+            confirmButton = { TextAction("Download", { confirm = false; BrainDownload.start(context) }) },
+            dismissButton = { TextAction("Not now", { confirm = false }, color = EdityColors.Muted) },
         )
     }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            containerColor = EdityColors.Surface,
-            title = { Text("Remove Edi's brain?", style = MaterialTheme.typography.titleMedium) },
+            containerColor = EdityColors.Sheet,
+            title = { Text("Remove Edi's brain?", style = MaterialTheme.typography.titleLarge) },
             text = { Text("Frees ${Brain.SIZE_LABEL}. Your style and projects stay. You can download it again any time.", style = MaterialTheme.typography.bodyMedium) },
             confirmButton = {
-                TextButton(onClick = {
+                TextAction("Remove", {
                     confirmDelete = false
                     brain.delete()
                     ready = false
                     partial = 0
-                }) { Text("Remove", color = EdityColors.Danger) }
+                }, color = EdityColors.Danger)
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep", color = EdityColors.Muted) } },
+            dismissButton = { TextAction("Keep", { confirmDelete = false }, color = EdityColors.Muted) },
         )
     }
 }
 
 @Composable
-private fun Card(modifier: Modifier, content: @Composable () -> Unit) {
+private fun Panel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Column(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(EditySpace.radius))
             .background(EdityColors.Surface)
             .padding(16.dp),
     ) { content() }
@@ -229,8 +298,8 @@ private fun Card(modifier: Modifier, content: @Composable () -> Unit) {
 
 @Composable
 private fun Fact(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted, modifier = Modifier.width(110.dp))
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted, modifier = Modifier.width(104.dp))
         Text(value, style = MaterialTheme.typography.bodyMedium)
     }
 }
@@ -276,12 +345,7 @@ private fun CaptionSample(look: com.dawray.edity.plan.CaptionLook, y: Double) {
 private fun Progress(progress: Float, line: String) {
     Text(line, style = MaterialTheme.typography.bodyMedium)
     Spacer(Modifier.height(8.dp))
-    LinearProgressIndicator(
-        progress = { progress.coerceIn(0f, 1f) },
-        color = EdityColors.Golden,
-        trackColor = EdityColors.Line,
-        modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
-    )
+    GoldBar(progress)
 }
 
 /** The caption look in plain words: font, weight, colours, outline or shadow, how many words, how they come in. */

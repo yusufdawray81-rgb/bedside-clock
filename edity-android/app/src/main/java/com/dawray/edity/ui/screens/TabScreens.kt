@@ -1,59 +1,46 @@
 package com.dawray.edity.ui.screens
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.background
 import com.dawray.edity.data.Format
+import com.dawray.edity.data.SettingsStore
 import com.dawray.edity.edit.ProjectCard
 import com.dawray.edity.edit.Projects
 import com.dawray.edity.plan.Kind
-import com.dawray.edity.ui.components.Cover
-import com.dawray.edity.ui.components.Edi
-import com.dawray.edity.ui.components.EdiSays
-import com.dawray.edity.ui.components.GoldenButton
-import com.dawray.edity.ui.components.QuietButton
-import com.dawray.edity.ui.components.ReferenceRow
-import com.dawray.edity.ui.components.rememberVideoPicker
+import com.dawray.edity.style.EditAnswers
+import com.dawray.edity.ui.components.*
 import com.dawray.edity.ui.theme.EdityColors
+import com.dawray.edity.ui.theme.EditySpace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** AI editing tab: your reference videos, what Edi learned from them, and one button that edits your clips. */
+/** AI editing tab: one button that edits your clips, and whose look the edit gets. */
 @Composable
 fun AiEditingScreen(
-    onEditClips: (List<String>, Kind?, com.dawray.edity.style.EditAnswers) -> Unit,
-    onFindClips: (String, com.dawray.edity.style.EditAnswers) -> Unit,
+    store: SettingsStore,
+    onEditClips: (List<String>, Kind?, EditAnswers) -> Unit,
+    onFindClips: (String, EditAnswers) -> Unit,
     bottomPadding: Dp,
 ) {
     var kind by remember { mutableStateOf<Kind?>(null) }
@@ -74,84 +61,69 @@ fun AiEditingScreen(
             onFindClips(video, answers)
         }
     }
-    var refsVersion by remember { mutableStateOf(0) }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = bottomPadding + 16.dp),
-    ) {
-        Text("AI editing", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp))
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Edi(size = 72.dp)
-                Spacer(Modifier.width(8.dp))
-                EdiSays("Pick your clips and I'll edit them in your style. Then fix anything you like on the timeline, and I'll learn from it.", Modifier.weight(1f))
+    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = bottomPadding + 16.dp)) {
+        LargeTitle("AI editing")
+        Column(Modifier.padding(horizontal = EditySpace.edge)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(Brush.verticalGradient(listOf(Color(0xFF2A2114), EdityColors.Surface)))
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Edi(size = 104.dp)
+                Spacer(Modifier.height(10.dp))
+                Text("Pick your clips.\nI'll do the rest.", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "You get a normal project back, so you can fix anything. I learn from what you change.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = EdityColors.Muted,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(20.dp))
+                GoldenButton("Edit my clips", onClick = pick)
+                Spacer(Modifier.height(16.dp))
+                KindPicker(kind, onPick = { kind = it })
             }
-            Spacer(Modifier.height(16.dp))
-            KindPicker(kind, onPick = { kind = it })
             Spacer(Modifier.height(12.dp))
-            GoldenButton("Edit my clips", onClick = pick)
-            Spacer(Modifier.height(8.dp))
-            QuietButton("Find the best clips in a long video", onClick = pickLong)
-            Text(
-                "Pick one long video (like your weekly YouTube video). I find the 3 moments most likely to do well as Shorts and edit each one.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = EdityColors.Muted,
-                modifier = Modifier.padding(top = 6.dp),
-            )
+            Group {
+                GroupRow(
+                    "Find the best clips",
+                    detail = "Pick one long video. I find the 3 strongest moments and edit each one as a Short.",
+                    icon = Icons.Rounded.ContentCut,
+                    end = RowEnd.Chevron,
+                    onClick = pickLong,
+                )
+            }
         }
-        Text(
-            "Your style",
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(start = 20.dp, top = 24.dp),
-        )
-        Text(
-            "Videos whose editing you love. I study exactly how they are made: the captions (font, size, colour, outline, animation), cuts, zooms, transitions, pictures, pop-up words, sound effects and colour. Not the music. All on your phone.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = EdityColors.Muted,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
-        )
-        ReferenceRow(Modifier.fillMaxWidth(), onChanged = { refsVersion++ })
-        Spacer(Modifier.height(16.dp))
-        StyleCard(refsVersion, Modifier.padding(horizontal = 20.dp))
-        Spacer(Modifier.height(12.dp))
-        BrainCard(Modifier.padding(horizontal = 20.dp))
+        StyleSection(store)
+        Column(Modifier.padding(horizontal = EditySpace.edge)) {
+            GroupTitle("Edi's brain")
+            BrainCard()
+        }
     }
 }
 
 /** Talking to camera, voiceover or montage: Edi works it out, or you say. */
 @Composable
 private fun KindPicker(kind: Kind?, onPick: (Kind?) -> Unit) {
+    val kinds = listOf(null, Kind.Talking, Kind.Voiceover, Kind.Montage)
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            KindPill("Auto", kind == null, Modifier.weight(1f)) { onPick(null) }
-            KindPill("Talking", kind == Kind.Talking, Modifier.weight(1f)) { onPick(Kind.Talking) }
-            KindPill("Voiceover", kind == Kind.Voiceover, Modifier.weight(1.2f)) { onPick(Kind.Voiceover) }
-            KindPill("Montage", kind == Kind.Montage, Modifier.weight(1.1f)) { onPick(Kind.Montage) }
-        }
+        Segmented(listOf("Auto", "Talking", "Voiceover", "Montage"), kinds.indexOf(kind), onSelect = { onPick(kinds[it]) })
         Text(
             when (kind) {
-                null -> "I'll work out if it's you talking to camera, a voiceover or a montage, and edit it to suit."
-                Kind.Talking -> "You talking to camera: pauses and ums cut, zooms on your face, captions clear of it."
-                Kind.Voiceover -> "Your voice over other footage: pauses cut, no face zooms, full-screen pictures over your voice."
-                Kind.Montage -> "Little or no talking: short pieces of every clip, cut to the beat of a song from your music folder."
+                null -> "I'll work out what kind of video it is."
+                Kind.Talking -> "You talking to camera. Pauses, ums and retakes cut, closer shots on your face, captions clear of it."
+                Kind.Voiceover -> "Your voice over other footage. Pauses cut, full-screen pictures over your voice."
+                Kind.Montage -> "Little or no talking. Short pieces of every clip, cut to a song from your music folder."
             },
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = EdityColors.Muted,
-            modifier = Modifier.padding(top = 6.dp),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
         )
-    }
-}
-
-@Composable
-private fun KindPill(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Box(
-        modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) EdityColors.Golden else EdityColors.SurfaceHigh)
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) EdityColors.Navy else EdityColors.Cream, maxLines = 1)
     }
 }
 
@@ -161,82 +133,108 @@ fun NormalEditingScreen(onOpen: (String) -> Unit, bottomPadding: Dp) {
     val context = LocalContext.current
     val projects = remember { Projects(context) }
     val scope = rememberCoroutineScope()
-    var last by remember { mutableStateOf<ProjectCard?>(null) }
+    var recent by remember { mutableStateOf<List<ProjectCard>>(emptyList()) }
     var creating by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { last = withContext(Dispatchers.IO) { projects.cards().firstOrNull() } }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { recent = withContext(Dispatchers.IO) { projects.cards().take(4) } }
     val pick = rememberVideoPicker { uris ->
         creating = true
         scope.launch {
-            val id = withContext(Dispatchers.IO) { runCatching { projects.create(uris.map { it.toString() }) }.getOrNull() }
+            val made = withContext(Dispatchers.IO) { runCatching { projects.create(uris.map { it.toString() }) } }
             creating = false
-            id?.let(onOpen)
+            made.onSuccess(onOpen).onFailure { error = it.message ?: "I couldn't open those clips." }
         }
     }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = bottomPadding + 16.dp),
-    ) {
-        Text("Normal editing", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 20.dp, bottom = 16.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Edi(size = 72.dp)
-            Spacer(Modifier.width(8.dp))
-            EdiSays("Let's edit. Pick up where you left off, or start fresh.", Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(24.dp))
-        last?.let { card ->
-            Text("Continue", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(EdityColors.Surface)
-                    .clickable { onOpen(card.id) }
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Cover(card.cover, Modifier.width(72.dp))
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(card.name.ifBlank { "New project" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        "${Format.time(card.duration)} · edited ${Format.age(System.currentTimeMillis(), card.updatedAt)} ago",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = EdityColors.Muted,
-                    )
+    Box(Modifier.fillMaxSize().statusBarsPadding()) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = bottomPadding + 16.dp)) {
+            LargeTitle("Normal editing")
+            Column(Modifier.padding(horizontal = EditySpace.edge)) {
+                recent.firstOrNull()?.let { card -> ContinueCard(card) { onOpen(card.id) } }
+                    ?: Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Edi(size = 120.dp)
+                        Spacer(Modifier.height(16.dp))
+                        Text("You're the editor", style = MaterialTheme.typography.headlineSmall)
+                        Spacer(Modifier.height(6.dp))
+                        Text("Cut, caption and score your clips by hand. I'm in the corner if you need me.", style = MaterialTheme.typography.bodyLarge, color = EdityColors.Muted, textAlign = TextAlign.Center)
+                    }
+                Spacer(Modifier.height(16.dp))
+                GoldenButton("New edit", onClick = pick, enabled = !creating)
+                if (recent.size > 1) {
+                    GroupTitle("Recent")
+                    Group {
+                        recent.drop(1).forEachIndexed { i, card ->
+                            if (i > 0) RowLine(start = 74.dp)
+                            RecentRow(card) { onOpen(card.id) }
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.height(24.dp))
         }
-        GoldenButton(if (creating) "Lining up your clips…" else "New edit", onClick = pick, enabled = !creating)
+        if (creating) Working("Lining up your clips…")
+    }
+    error?.let { Notice(it) { error = null } }
+}
+
+@Composable
+private fun ContinueCard(card: ProjectCard, onOpen: () -> Unit) {
+    Row(
+        Modifier.press(scale = 0.98f, onClick = onOpen).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(EdityColors.Surface).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Cover(card.cover, Modifier.width(104.dp))
+        Spacer(Modifier.width(18.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Carry on with", style = MaterialTheme.typography.bodySmall, color = EdityColors.Muted)
+            Text(card.name.ifBlank { "Untitled" }, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(4.dp))
+            Text(cardFacts(card), style = MaterialTheme.typography.bodySmall, color = EdityColors.Muted)
+        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = EdityColors.Muted)
     }
 }
 
-/** First launch: ask for reference videos. They can be added later from the AI editing tab too. */
+@Composable
+private fun RecentRow(card: ProjectCard, onOpen: () -> Unit) {
+    Row(
+        Modifier.press(scale = 0.985f, onClick = onOpen).fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Cover(card.cover, Modifier.width(44.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(card.name.ifBlank { "Untitled" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(cardFacts(card), style = MaterialTheme.typography.bodySmall, color = EdityColors.Muted)
+        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = EdityColors.Muted)
+    }
+}
+
+private fun cardFacts(card: ProjectCard) = "${Format.time(card.duration)} · ${Format.age(System.currentTimeMillis(), card.updatedAt)}"
+
+/** First launch: say what it does, and offer to add reference videos (they can come later). */
 @Composable
 fun OnboardingScreen(onDone: () -> Unit) {
-    Box(Modifier.fillMaxSize().background(EdityColors.Navy).safeDrawingPadding()) {
+    Column(Modifier.fillMaxSize().background(EdityColors.Navy).safeDrawingPadding()) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 24.dp),
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 48.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
         ) {
-            Edi(size = 140.dp)
-            Spacer(Modifier.height(16.dp))
-            Text("Show me how you like it edited", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(horizontal = 24.dp))
-            Spacer(Modifier.height(8.dp))
+            Edi(size = 132.dp)
+            Spacer(Modifier.height(20.dp))
+            Text("Hi, I'm Edi.\nI edit like you do.", style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
-                "Add a few videos whose editing you love, from your gallery. I'll keep them here and learn their captions, cuts, zooms and music.",
+                "Your style is already built in: tight cuts, three-word captions, a serif title and groups of real photos. Everything happens on this phone.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = EdityColors.Muted,
-                modifier = Modifier.padding(horizontal = 24.dp),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 32.dp),
             )
-            Spacer(Modifier.height(24.dp))
-            ReferenceRow(Modifier.fillMaxWidth())
             Spacer(Modifier.height(32.dp))
-            Column(Modifier.padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                GoldenButton("Continue", onClick = onDone)
-                TextButton(onClick = onDone) { Text("Skip for now", color = EdityColors.Muted) }
-            }
+            Text("Love how another video is edited?", style = MaterialTheme.typography.titleMedium)
+            Text("Add it, and I can copy its look too.", style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted, modifier = Modifier.padding(top = 2.dp, bottom = 14.dp))
+            ReferenceRow(Modifier.fillMaxWidth(), centred = true)
         }
+        GoldenButton("Start editing", onClick = onDone, modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp))
     }
 }

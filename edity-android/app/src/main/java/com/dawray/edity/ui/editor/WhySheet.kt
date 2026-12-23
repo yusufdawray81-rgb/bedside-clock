@@ -18,10 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -30,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.dawray.edity.edit.Decisions
 import com.dawray.edity.plan.EditPlan
+import com.dawray.edity.ui.components.*
 import com.dawray.edity.ui.theme.EdityColors
 
 /** "Why?": every choice the AI made, why it made it, and an undo for just that one. */
@@ -42,21 +40,13 @@ fun WhySheet(
     onDismiss: () -> Unit,
 ) {
     val list = remember(plan) { Decisions.list(plan) }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = EdityColors.Surface,
-    ) {
+    EditySheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Why?", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                TextButton(onClick = onDismiss) { Text("Done", color = EdityColors.Golden, style = MaterialTheme.typography.labelLarge) }
-            }
-            Text(
-                if (list.isEmpty()) "Nothing here yet. When I edit with AI, every choice I make shows up here, and you can undo any one of them."
-                else "Everything I did, and why. Undo any one without touching the rest. Tap one to jump there.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = EdityColors.Muted,
+            SheetTitle(
+                "Why?",
+                if (list.isEmpty()) "When I edit with AI, every choice I make shows up here, and you can undo any one of them."
+                else "Everything I did, and why. Tap one to jump there, or undo just that one.",
+                onDismiss,
             )
             plan.kindWhy?.let { why ->
                 // What kind of video I took it for, and why (talking, voiceover or montage).
@@ -64,7 +54,7 @@ fun WhySheet(
                     why,
                     style = MaterialTheme.typography.bodyMedium,
                     color = EdityColors.Cream,
-                    modifier = Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(EdityColors.SurfaceHigh).padding(12.dp),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(EdityColors.SurfaceHigh).padding(12.dp),
                 )
             }
             Spacer(Modifier.width(8.dp))
@@ -73,7 +63,7 @@ fun WhySheet(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .background(EdityColors.SurfaceHigh)
                             .clickable(enabled = d.at != null) { d.at?.let(onSeek) }
                             .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
@@ -81,15 +71,15 @@ fun WhySheet(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(d.title, style = MaterialTheme.typography.titleMedium)
-                            Text(d.why, style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted)
+                            Text(d.why, style = MaterialTheme.typography.bodySmall, color = EdityColors.Muted)
                         }
                         Box(
                             Modifier
                                 .padding(start = 8.dp)
+                                .press { onUndo(d) }
                                 .clip(CircleShape)
-                                .background(EdityColors.Navy)
-                                .clickable { onUndo(d) }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                .background(EdityColors.SurfaceTop)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                         ) { Text(d.undo, style = MaterialTheme.typography.labelLarge, color = EdityColors.Golden) }
                     }
                 }

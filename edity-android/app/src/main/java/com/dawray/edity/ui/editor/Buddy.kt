@@ -8,12 +8,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.imePadding
@@ -30,16 +28,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -50,13 +43,16 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.dawray.edity.plan.EdiTips
 import com.dawray.edity.plan.EditPlan
-import com.dawray.edity.ui.components.Edi
-import com.dawray.edity.ui.components.EdiSays
+import com.dawray.edity.ui.components.*
 import com.dawray.edity.ui.theme.EdityColors
+import com.dawray.edity.ui.theme.EditySpace
 
 /** Edi sitting by the timeline, with a speech bubble when Edi has something to say. */
 @Composable
 fun BuddyBadge(line: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    // Keep the words while the bubble fades out.
+    var shown by remember { mutableStateOf("") }
+    if (line != null) shown = line
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         AnimatedVisibility(
             visible = line != null,
@@ -66,13 +62,13 @@ fun BuddyBadge(line: String?, onClick: () -> Unit, modifier: Modifier = Modifier
             Box(
                 Modifier
                     .widthIn(max = 220.dp)
-                    .clip(RoundedCornerShape(12.dp, 12.dp, 4.dp, 12.dp))
+                    .clip(RoundedCornerShape(16.dp, 16.dp, 5.dp, 16.dp))
                     .background(EdityColors.SurfaceHigh)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) { Text(line.orEmpty(), style = MaterialTheme.typography.labelMedium) }
+            ) { Text(shown, style = MaterialTheme.typography.bodySmall) }
         }
-        Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)) {
-            Edi(size = 44.dp)
+        Box(Modifier.press(scale = 0.88f, onClick = onClick)) {
+            Edi(size = 52.dp)
         }
     }
 }
@@ -105,7 +101,7 @@ fun BuddySheet(
         BuddyJob(if (plan.captions == null) "Add captions" else "Edit captions", "Words on screen, made on your phone", Icons.Rounded.ClosedCaption, onCaptions),
         BuddyJob("Add a title", "Big text in the first seconds", Icons.Rounded.TextFields, onTitle),
     )
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = EdityColors.Surface) {
+    EditySheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding().imePadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Edi(size = 64.dp)
@@ -113,38 +109,19 @@ fun BuddySheet(
                 EdiSays(tip, Modifier.weight(1f))
             }
             Spacer(Modifier.height(16.dp))
-            OutlinedTextField(
-                value = request,
-                onValueChange = { request = it.take(200) },
-                placeholder = { Text("Ask Edi, like \u201Cbigger captions\u201D", color = EdityColors.Muted) },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { send() }),
-                trailingIcon = {
-                    IconButton(onClick = { send() }, enabled = request.isNotBlank()) {
-                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Ask", tint = if (request.isNotBlank()) EdityColors.Golden else EdityColors.Muted)
-                    }
-                },
-                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = EdityColors.Golden, unfocusedBorderColor = EdityColors.Line, cursorColor = EdityColors.Golden),
-                modifier = Modifier.fillMaxWidth(),
+            Field(
+                request,
+                { request = it.take(200) },
+                hint = "Ask me, like \u201Cbigger captions\u201D",
+                keyboard = KeyboardOptions(imeAction = ImeAction.Send),
+                actions = KeyboardActions(onSend = { send() }),
+                trailing = { RoundButton(Icons.AutoMirrored.Rounded.Send, "Ask", { send() }, enabled = request.isNotBlank(), filled = false, tint = EdityColors.Golden) },
             )
-            Spacer(Modifier.height(12.dp))
-            jobs.forEach { job ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onDismiss(); job.run() }
-                        .padding(vertical = 10.dp, horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(job.icon, contentDescription = null, tint = EdityColors.Golden, modifier = Modifier.size(26.dp))
-                    Spacer(Modifier.size(14.dp))
-                    Column {
-                        Text(job.label, style = MaterialTheme.typography.titleMedium)
-                        Text(job.detail, style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted)
-                    }
+            Spacer(Modifier.height(16.dp))
+            Column(Modifier.clip(RoundedCornerShape(EditySpace.radius)).background(EdityColors.SurfaceHigh)) {
+                jobs.forEachIndexed { i, job ->
+                    if (i > 0) RowLine(start = 62.dp)
+                    GroupRow(job.label, detail = job.detail, icon = job.icon, end = RowEnd.Chevron, onClick = { onDismiss(); job.run() })
                 }
             }
         }

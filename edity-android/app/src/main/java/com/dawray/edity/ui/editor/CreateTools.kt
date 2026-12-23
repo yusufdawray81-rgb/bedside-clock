@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,11 +36,8 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.dawray.edity.data.Format
 import com.dawray.edity.render.LayerColors
+import com.dawray.edity.ui.components.*
 import com.dawray.edity.ui.theme.EdityColors
 import kotlinx.coroutines.delay
 import java.io.File
@@ -127,7 +128,7 @@ fun VoiceSheet(dir: File, onStart: () -> Unit, onStop: () -> Unit, onDone: (File
     }
     DisposableEffect(Unit) { onDispose { stop(keep = false) } }
 
-    ModalBottomSheet(onDismissRequest = { stop(keep = true); onDismiss() }, containerColor = EdityColors.Surface) {
+    EditySheet(onDismissRequest = { stop(keep = true); onDismiss() }) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp).navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -142,10 +143,7 @@ fun VoiceSheet(dir: File, onStart: () -> Unit, onStop: () -> Unit, onDone: (File
             Spacer(Modifier.height(20.dp))
             Box(
                 Modifier
-                    .size(84.dp)
-                    .clip(CircleShape)
-                    .background(if (recorder == null) EdityColors.Golden else EdityColors.Danger)
-                    .clickable {
+                    .press(scale = 0.92f) {
                         if (recorder != null) {
                             stop(keep = true)
                             onDismiss()
@@ -154,7 +152,10 @@ fun VoiceSheet(dir: File, onStart: () -> Unit, onStop: () -> Unit, onDone: (File
                         } else {
                             permission.launch(Manifest.permission.RECORD_AUDIO)
                         }
-                    },
+                    }
+                    .size(88.dp)
+                    .clip(CircleShape)
+                    .background(if (recorder == null) EdityColors.Golden else EdityColors.Danger),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -165,7 +166,7 @@ fun VoiceSheet(dir: File, onStart: () -> Unit, onStop: () -> Unit, onDone: (File
                 )
             }
             Spacer(Modifier.height(12.dp))
-            Text(Format.time(elapsed / 1000.0), style = MaterialTheme.typography.titleMedium)
+            Text(Format.time(elapsed / 1000.0), style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"))
             error?.let {
                 Spacer(Modifier.height(8.dp))
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = EdityColors.Danger)
@@ -189,14 +190,12 @@ fun DoodlePad(onCancel: () -> Unit, onDone: (Bitmap?) -> Unit) {
 
     Column(Modifier.fillMaxSize().background(EdityColors.Navy.copy(alpha = 0.92f))) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onCancel) { Text("Cancel", color = EdityColors.Muted) }
+            TextAction("Cancel", onCancel, color = EdityColors.Muted)
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = { if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex) }) {
-                Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo stroke", tint = EdityColors.Cream)
-            }
-            TextButton(onClick = {
+            RoundButton(Icons.AutoMirrored.Rounded.Undo, "Undo stroke", { if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex) }, enabled = strokes.isNotEmpty())
+            TextAction("Done", {
                 if (strokes.isEmpty() || canvasSize.width <= 0f) onDone(null) else onDone(render(strokes, canvasSize))
-            }) { Text("Done", color = EdityColors.Golden, style = MaterialTheme.typography.labelLarge) }
+            })
         }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             Canvas(
@@ -221,24 +220,26 @@ fun DoodlePad(onCancel: () -> Unit, onDone: (Bitmap?) -> Unit) {
         }
         Row(
             Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LayerColors.forEach { hexColor ->
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) { LayerColors.forEach { hexColor ->
                 val c = Color(android.graphics.Color.parseColor(hexColor))
                 Box(
                     Modifier
-                        .size(28.dp)
+                        .press(scale = 0.88f) { color = c }
+                        .size(34.dp)
+                        .border(2.dp, if (c == color) EdityColors.Golden else Color.Transparent, CircleShape)
+                        .padding(4.dp)
                         .clip(CircleShape)
-                        .background(c)
-                        .border(if (c == color) 3.dp else 1.dp, if (c == color) EdityColors.Golden else EdityColors.Line, CircleShape)
-                        .clickable { color = c },
+                        .background(c),
                 )
             }
-            Spacer(Modifier.weight(1f))
+            }
+            Spacer(Modifier.width(8.dp))
             listOf(0.006f, 0.012f, 0.024f).forEach { w ->
                 Box(
-                    Modifier.size(32.dp).clip(CircleShape).background(if (w == width) EdityColors.SurfaceHigh else Color.Transparent).clickable { width = w },
+                    Modifier.size(38.dp).clip(CircleShape).background(if (w == width) EdityColors.SurfaceHigh else Color.Transparent).clickable { width = w },
                     contentAlignment = Alignment.Center,
                 ) { Box(Modifier.size((w * 600).dp).clip(CircleShape).background(EdityColors.Cream)) }
             }

@@ -95,6 +95,12 @@ object TitleWriter {
     private fun clip(words: List<String>): String {
         var out = words.take(6)
         while (out.size > 3 && out.joinToString(" ").length > 32) out = out.dropLast(1)
+        // "for 7" needs its "days".
+        fun number(s: String) = s.lowercase() in counts || s.toIntOrNull() != null
+        if (out.size < words.size && number(out.last())) {
+            val whole = words.take(out.size + 1)
+            out = if (whole.joinToString(" ").length <= 32) whole else out.dropLast(1)
+        }
         while (out.size > 1 && out.last().lowercase() in dangling) out = out.dropLast(1)
         return out.joinToString(" ")
     }
