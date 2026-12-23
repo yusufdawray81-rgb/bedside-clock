@@ -24,6 +24,8 @@ for i,(tid,qs,_) in enumerate(T):
     if i%of!=shard: continue
     qs=qs.split(';'); seen=set(); cand=[]
     plan=[(qs[0]+' hastemplate:Unsplash',14),(qs[1]+' hastemplate:Unsplash',8),(qs[0].split()[-1]+' hastemplate:Unsplash',6),(qs[0].split()[0]+' hastemplate:Unsplash',6),(qs[0]+' hastemplate:"Quality image"',5),(qs[0],5)]
+    faith={'quran':['Quran open book','Quran rehal stand','mushaf reading','Quran manuscript page'],'beads':['misbaha','tasbih prayer beads Islam','subha beads mosque'],'rug':['prayer rug mosque','mosque carpet interior','sajjada','musalla prayer hall carpet'],'islam':['minaret sunset','mosque night','crescent minaret','Islamic geometric pattern'],'kaaba':['Kaaba','Masjid al-Haram night','Masjid an-Nabawi'],'ramadan':['Ramadan lantern','fanous lantern','dates iftar','Ramadan'],'dua':['mosque window light','mosque silhouette sunset','mihrab','mosque dome interior'],'mosque':['mosque interior','Sheikh Zayed mosque','Sultan Ahmed mosque interior','Nasir ol Molk mosque']}
+    if tid in faith: plan=[(q+' hastemplate:"Quality image"',5) for q in faith[tid]]+[(q,6) for q in faith[tid]]+[(q+' hastemplate:Unsplash',4) for q in faith[tid]]
     for q,cap in plan:
         n=0
         for p in cm(q,30):
