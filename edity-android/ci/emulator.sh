@@ -50,6 +50,7 @@ tap "Swap"; shot edit-4-swap 14
 adb shell input keyevent BACK; sleep 2; tap "Delete one"; shot edit-5-deleted 2
 tap "Undo"; sleep 1; tap "Done"; sleep 1; tap 'Title"'; shot edit-6-title 3
 tap "Done"; sleep 2
+tap "Clip 1,"; sleep 1; tap "Speed"; sleep 2; tap "1.5"; shot edit-8-speed 2; tap 'Done"'; shot edit-9-fast 3; tap "Undo"; sleep 1; tap 'Done"'; sleep 1
 tap "Export"; sleep 3; tap "Export video"; shot app-7-exporting 5
 # Leaving in the middle: the export carries on, with its progress in the notifications.
 adb shell input keyevent HOME; sleep 3; adb shell cmd statusbar expand-notifications; shot edit-7-away 4
@@ -66,6 +67,7 @@ grep -E "Exporter|reclaim|media.codec.*(died|crash)|mediacodec.*died|lowmemoryki
 picture() { echo "PICTURE $1"; base64 -w 0 "$2"; echo; echo "END"; }
 ffmpeg -v error -y -i "$out/files/export.mp4" -vf "fps=2,scale=216:-1,tile=8x5" -frames:v 1 -q:v 5 "$out/export.jpg" && picture export "$out/export.jpg"
 ffmpeg -v error -y -pattern_type glob -i "$out/app-*.png" -vf "scale=270:-1,tile=9x1" -frames:v 1 -q:v 4 "$out/app.jpg" && picture app "$out/app.jpg"
-ffmpeg -v error -y -pattern_type glob -i "$out/edit-*.png" -vf "scale=300:-1,tile=7x1" -frames:v 1 -q:v 4 "$out/edit.jpg" && picture edit "$out/edit.jpg"
+ffmpeg -v error -y -i "$out/files/speed.mp4" -vf "fps=4,scale=150:-1,tile=11x2" -frames:v 1 -q:v 5 "$out/speed.jpg" && picture speed "$out/speed.jpg"
+ffmpeg -v error -y -pattern_type glob -i "$out/edit-*.png" -vf "scale=300:-1,tile=9x1" -frames:v 1 -q:v 4 "$out/edit.jpg" && picture edit "$out/edit.jpg"
 grep -E "FATAL EXCEPTION|ANR in com.dawray" "$out/logcat.txt" && exit 1
 grep -q "^OK (" "$out/tests.txt"

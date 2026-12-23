@@ -59,3 +59,28 @@ fun FramingSheet(value: Double, onChange: (Double) -> Unit, onDone: (Double) -> 
         }
     }
 }
+
+/** "2×", "1.5×". */
+internal fun speedLabel(v: Double): String = (if (v % 1.0 == 0.0) "%.0f" else if (v * 10 % 1.0 < 1e-6) "%.1f" else "%.2f").format(java.util.Locale.US, v) + "×"
+
+/** How fast one clip (or every clip) plays. The timeline behind it shows the new length as you choose. */
+@Composable
+fun SpeedSheet(value: Double, seconds: Double, several: Boolean, onChange: (Double, Boolean) -> Unit, onDone: () -> Unit) {
+    var v by remember { mutableStateOf(value.toFloat()) }
+    var all by remember { mutableStateOf(false) }
+    fun set(x: Float) { v = x; onChange(x.toDouble(), all) }
+    EditySheet(onDismissRequest = onDone, dim = false) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+            SheetTitle("Speed", "${speedLabel(v.toDouble())}. This clip lasts ${"%.1f".format(java.util.Locale.US, seconds / v)} seconds, and your voice keeps its normal pitch.", onDone)
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0.5f, 1f, 1.1f, 1.25f, 1.5f, 2f, 3f).forEach { s -> Pill(speedLabel(s.toString().toDouble()), kotlin.math.abs(v - s) < 0.005f, { set(s) }) }
+            }
+            // Steps of 0.05, so it lands on round numbers.
+            EditySlider(v.coerceIn(0.5f, 3f), { x -> set(Math.round(x * 20) / 20f) }, 0.5f..3f)
+            if (several) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill("Just this clip", !all, { all = false; onChange(v.toDouble(), false) })
+                Pill("Every clip", all, { all = true; onChange(v.toDouble(), true) })
+            }
+        }
+    }
+}

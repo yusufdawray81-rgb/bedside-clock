@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -210,7 +211,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
     // Rebuild the clip list when the cut changes, staying at the same moment.
     LaunchedEffect(committed.segments, committed.sources) {
         val pos = TimelineOps.positionAt(committed, state.time)
-        player.setMediaItems(committed.segments.indices.map { segmentItem(committed, it) }, pos.index, (pos.offset * 1000).toLong())
+        player.setMediaItems(committed.segments.indices.map { segmentItem(committed, it) }, pos.index, (TimelineOps.sourceTime(committed, pos) * 1000).toLong())
         player.prepare()
     }
     val liveGrade = remember(projectId) { LiveGradeEffect().also { player.setVideoEffects(listOf<Effect>(it)) } }
@@ -233,12 +234,15 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
     val density = LocalDensity.current
     var pps by remember { mutableFloatStateOf(with(density) { 64.dp.toPx() }) }
     val scroll = rememberScrollState()
+    // The speed of the clip that's playing.
+    fun playSpeed() = state.committed.segments.getOrNull(player.currentMediaItemIndex)?.speed ?: 1.0
     LaunchedEffect(player) {
         while (true) {
             withFrameMillis { }
             if (player.isPlaying) {
                 val starts = TimelineOps.starts(state.committed)
-                state.time = (starts.getOrNull(player.currentMediaItemIndex) ?: 0.0) + player.currentPosition / 1000.0
+                state.time = (starts.getOrNull(player.currentMediaItemIndex) ?: 0.0) + player.currentPosition / 1000.0 / playSpeed()
+                if (player.playbackParameters.speed != playSpeed().toFloat()) player.setPlaybackSpeed(playSpeed().toFloat())
                 scroll.scrollTo((state.time * pps).roundToInt())
                 if (bedPlayer.mediaItemCount > 0) {
                     if (!bedPlayer.playWhenReady) bedPlayer.play()
@@ -256,7 +260,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                 if (abs(t - state.time) > 0.01 || player.playbackState == Player.STATE_IDLE) {
                     state.time = t
                     val pos = TimelineOps.positionAt(state.committed, t)
-                    player.seekTo(pos.index, (pos.offset * 1000).toLong())
+                    player.seekTo(pos.index, (TimelineOps.sourceTime(state.committed, pos) * 1000).toLong())
                     if (bedPlayer.mediaItemCount > 0) bedPlayer.seekTo((t * 1000).toLong())
                 }
             }
@@ -270,6 +274,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                 state.time = 0.0
                 player.seekTo(0, 0)
             }
+            player.setPlaybackSpeed(playSpeed().toFloat())
             player.play()
         }
     }
@@ -599,6 +604,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                                     state.edi(listOf("Clean cut.", "Snip!", "Nice split.").random())
                                 }
                             },
+                            Tool("Speed", Icons.Rounded.Speed) { player.pause(); sheet = Sheet.Speed(sel.index) },
                             Tool("Closer", Icons.Rounded.ZoomIn) { player.pause(); sheet = Sheet.Framing(sel.index) },
                             Tool("Volume", Icons.AutoMirrored.Rounded.VolumeUp) { volumeFor = VolumeTarget.Clips },
                             Tool("Copy", Icons.Rounded.ContentCopy) { state.commit(TimelineOps.duplicate(state.committed, sel.index)) },
@@ -808,7 +814,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                 val at = TimelineOps.positionAt(plan, state.time)
                 val clip = plan.segments.getOrNull(at.index) ?: return@produceState
                 val uri = plan.sources.firstOrNull { it.id == clip.src }?.uri ?: return@produceState
-                value = cache.frame(uri, clip.`in` + at.offset)
+                value = cache.frame(uri, clip.`in` + TimelineOps.sourceTime(plan, at))
             }.value,
             onChange = { g -> state.preview(state.committed.copy(grade = g)) },
         ) { g -> sheet = null; state.commit(state.committed.copy(grade = g)) }
@@ -902,6 +908,12 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                 onCancel = { sheet = null; state.cancelPreview() },
             )
         }
+        is Sheet.Speed -> SpeedSheet(
+            value = state.committed.segments.getOrNull(sh.clip)?.speed ?: 1.0,
+            seconds = state.committed.segments.getOrNull(sh.clip)?.let { it.out - it.`in` } ?: 0.0,
+            several = state.committed.segments.size > 1,
+            onChange = { v, all -> state.preview(if (all) TimelineOps.speedAll(state.committed, v) else TimelineOps.speed(state.committed, sh.clip, v)) },
+        ) { sheet = null; if (state.plan != state.committed) state.commit(state.plan) }
         is Sheet.Framing -> FramingSheet(
             value = TimelineOps.framing(state.committed, sh.clip),
             onChange = { state.preview(TimelineOps.frame(state.committed, sh.clip, it)) },
@@ -1006,6 +1018,7 @@ private sealed interface Sheet {
     data class Photos(val swap: Int?) : Sheet
     data object Title : Sheet
     data class Framing(val clip: Int) : Sheet
+    data class Speed(val clip: Int) : Sheet
     data object Script : Sheet
     data object Why : Sheet
     data object Transitions : Sheet

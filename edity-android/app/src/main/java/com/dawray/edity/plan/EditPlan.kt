@@ -56,7 +56,7 @@ data class EditPlan(
     val looks: List<String> = emptyList(),
 ) {
     /** Length of the finished video. */
-    val duration: Double get() = segments.sumOf { it.out - it.`in` }
+    val duration: Double get() = segments.sumOf { it.length }
 
     fun toJson(): String = json.encodeToString(this)
 
@@ -78,7 +78,16 @@ data class Reframe(val cx: Double, val srcAspect: Double)
 data class Source(val id: String, val uri: String, val duration: Double)
 
 @Serializable
-data class Segment(val src: String, val `in`: Double, val out: Double)
+data class Segment(
+    val src: String,
+    val `in`: Double,
+    val out: Double,
+    /** How fast it plays: 2 is twice as fast, 0.5 is slow motion. */
+    val speed: Double = 1.0,
+) {
+    /** How long it lasts in the finished video. */
+    val length: Double get() = (out - `in`) / speed
+}
 
 @Serializable
 data class Word(

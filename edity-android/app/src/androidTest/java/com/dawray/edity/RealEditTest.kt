@@ -16,7 +16,11 @@ import com.dawray.edity.edit.EditJob
 import com.dawray.edity.edit.EditState
 import com.dawray.edity.edit.Exporter
 import com.dawray.edity.edit.Projects
+import com.dawray.edity.plan.EditPlan
 import com.dawray.edity.plan.Kind
+import com.dawray.edity.plan.Layer
+import com.dawray.edity.plan.Segment
+import com.dawray.edity.plan.Source
 import com.dawray.edity.style.RefAnalyzer
 import java.io.File
 import kotlin.math.abs
@@ -90,6 +94,26 @@ class RealEditTest {
         assertEquals(2, formats.size)
         val video = formats.first { it.getString(MediaFormat.KEY_MIME)!!.startsWith("video/") }
         say("video ${video.getInteger(MediaFormat.KEY_WIDTH)}x${video.getInteger(MediaFormat.KEY_HEIGHT)}")
+    }
+
+    /** Fast, normal and slow clips next to each other come out the right length, with sound and picture together. */
+    @Test
+    fun exportsClipsAtTheirOwnSpeed() {
+        val plan = EditPlan(
+            sources = listOf(Source("a", Uri.fromFile(fixture("raw.mp4")).toString(), 8.0)),
+            segments = listOf(Segment("a", 0.0, 2.0, 2.0), Segment("a", 2.0, 3.0), Segment("a", 3.0, 4.0, 0.5), Segment("a", 4.0, 5.5, 1.25)),
+            layers = listOf(Layer(id = "l", kind = Layer.TEXT, start = 1.0, end = 2.0, text = "normal")),
+        )
+        val uri = runBlocking { Exporter(app).export(plan, null, ExportFps.Fps60) { } }
+        val file = File(out, "speed.mp4")
+        app.contentResolver.openInputStream(uri)!!.use { i -> file.outputStream().use { i.copyTo(it) } }
+        val x = MediaExtractor().apply { setDataSource(file.path) }
+        val lengths = (0 until x.trackCount).associate { x.getTrackFormat(it).run { getString(MediaFormat.KEY_MIME)!! to getLong(MediaFormat.KEY_DURATION) / 1e6 } }
+        say("speeds: plan ${plan.duration}s, tracks $lengths")
+        assertEquals(2, lengths.size)
+        lengths.values.forEach { assertEquals(plan.duration, it, 0.2) }
+        // The end of the file can still be opened and seen.
+        assertNotNull(MediaMetadataRetriever().apply { setDataSource(file.path) }.getFrameAtTime(5_000_000))
     }
 
     @Test

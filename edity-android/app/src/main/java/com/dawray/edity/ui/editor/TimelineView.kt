@@ -60,6 +60,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -192,7 +194,7 @@ fun TimelineView(
                             uri = uri,
                             cache = cache,
                             pps = pps,
-                            modifier = Modifier.offset(x = xDp(starts[i])).width(wDp(seg.out - seg.`in`)).fillMaxHeight(),
+                            modifier = Modifier.offset(x = xDp(starts[i])).width(wDp(seg.length)).fillMaxHeight(),
                         )
                     }
                 }
@@ -354,7 +356,7 @@ private fun ClipBox(state: EditorState, index: Int, seg: Segment, uri: String, c
     val density = LocalDensity.current
     val currentPps by rememberUpdatedState(pps)
     val currentIndex by rememberUpdatedState(index)
-    val widthPx = ((seg.out - seg.`in`) * pps).toFloat()
+    val widthPx = (seg.length * pps).toFloat()
     val tilePx = with(density) { TileW.toPx() }
 
     Box(
@@ -363,17 +365,32 @@ private fun ClipBox(state: EditorState, index: Int, seg: Segment, uri: String, c
             .clip(RoundedCornerShape(9.dp))
             .background(EdityColors.Surface)
             .then(if (selected) Modifier.border(2.dp, EdityColors.Golden, RoundedCornerShape(9.dp)) else Modifier)
+            .semantics {
+                contentDescription = "Clip ${index + 1}, ${"%.1f".format(seg.length)} seconds"
+                this.selected = selected
+                onClick { state.selection = Selection.Clip(currentIndex); true }
+            }
             .pointerInput(Unit) { detectTapGestures { state.selection = Selection.Clip(currentIndex) } },
     ) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().height(FilmH).clipToBounds()) {
                 val tiles = ceil(widthPx / tilePx).toInt().coerceIn(1, 400)
                 repeat(tiles) { k ->
-                    val t = seg.`in` + ((k + 0.5) * tilePx) / pps
+                    val t = seg.`in` + ((k + 0.5) * tilePx) / pps * seg.speed
                     FilmTile(cache, uri, t)
                 }
             }
-            Wave(cache, uri, seg.`in`, pps, Modifier.fillMaxWidth().height(WaveH))
+            Wave(cache, uri, seg.`in`, (pps / seg.speed).toFloat(), Modifier.fillMaxWidth().height(WaveH))
+        }
+        if (seg.speed != 1.0) {
+            Text(
+                speedLabel(seg.speed),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                maxLines = 1,
+                modifier = Modifier.align(Alignment.TopStart).padding(start = if (selected) HandleW + 4.dp else 4.dp, top = 4.dp)
+                    .clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 1.dp),
+            )
         }
         if (selected) {
             fun handle(left: Boolean) = Modifier
@@ -392,7 +409,7 @@ private fun ClipBox(state: EditorState, index: Int, seg: Segment, uri: String, c
                         acc += dx
                         val p = start ?: return@detectHorizontalDragGestures
                         val s = p.segments.getOrNull(currentIndex) ?: return@detectHorizontalDragGestures
-                        val delta = acc / currentPps
+                        val delta = acc / currentPps * s.speed
                         state.preview(
                             if (left) TimelineOps.trim(p, currentIndex, s.`in` + delta, s.out)
                             else TimelineOps.trim(p, currentIndex, s.`in`, s.out + delta),
@@ -543,7 +560,7 @@ private fun CaptionStrip(state: EditorState, captions: List<CaptionGroup>, start
     val picked = (state.selection as? Selection.Caption)?.word
     Canvas(
         modifier
-            .semantics { contentDescription = "Captions" }
+            .semantics { contentDescription = "Caption row" }
             .pointerInput(startPx) {
                 detectTapGestures { p ->
                     val t = (p.x - startPx) / currentPps

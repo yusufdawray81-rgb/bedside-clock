@@ -12,14 +12,14 @@ data class TimedWord(val text: String, val start: Double, val end: Double, val e
  */
 class Timeline(private val plan: EditPlan) {
     /** Where each kept segment starts in the finished video. */
-    val segmentStarts: List<Double> = plan.segments.runningFold(0.0) { acc, s -> acc + (s.out - s.`in`) }.dropLast(1)
+    val segmentStarts: List<Double> = plan.segments.runningFold(0.0) { acc, s -> acc + s.length }.dropLast(1)
 
     val duration: Double get() = plan.duration
 
     /** Output time for a moment in a source, or null if that moment was cut. */
     fun toOutput(src: String, t: Double): Double? {
         plan.segments.forEachIndexed { i, s ->
-            if (s.src == src && t >= s.`in` - 1e-6 && t <= s.out + 1e-6) return segmentStarts[i] + (t - s.`in`)
+            if (s.src == src && t >= s.`in` - 1e-6 && t <= s.out + 1e-6) return segmentStarts[i] + (t - s.`in`) / s.speed
         }
         return null
     }
@@ -31,8 +31,11 @@ class Timeline(private val plan: EditPlan) {
         .sortedBy { it.start }
 
     private fun timed(i: Int, w: Word): TimedWord? {
-        val start = toOutput(w.src, w.t) ?: return null
-        val end = toOutput(w.src, w.end) ?: (start + w.d)
+        val at = plan.segments.indexOfFirst { it.src == w.src && w.t >= it.`in` - 1e-6 && w.t <= it.out + 1e-6 }
+        if (at < 0) return null
+        val s = plan.segments[at]
+        val start = segmentStarts[at] + (w.t - s.`in`) / s.speed
+        val end = toOutput(w.src, w.end) ?: (start + w.d / s.speed)
         return TimedWord(w.text, start, maxOf(end, start + 0.05), w.emphasis, i)
     }
 }
