@@ -9,9 +9,9 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      max-parallel: 10
+      max-parallel: 2
       matrix:
-        shard: [0,1,2,3,4,5,6,7,8,9]
+        shard: [0,1]
     steps:
       - uses: actions/checkout@v4
-      - run: pip install pillow && python edity-android/ci/photos/probe.py ${{ matrix.shard }} 10 edity-android/ci/photos/topics.txt
+      - run: pip install pillow && python edity-android/ci/photos/probe.py ${{ matrix.shard }} 2 edity-android/ci/photos/topics.txt dumbbells,code,bed,mosque,alarm,social,phone,laptop,camera,sunrise,islam,night
