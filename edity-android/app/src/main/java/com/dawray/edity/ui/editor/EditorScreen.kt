@@ -219,7 +219,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
     DisposableEffect(lifecycle, player) {
         val o = androidx.lifecycle.LifecycleEventObserver { _, e ->
             if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) player.pause()
-            if (e == androidx.lifecycle.Lifecycle.Event.ON_START && player.mediaItemCount > 0) player.seekTo(player.currentMediaItemIndex, player.currentPosition)
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_START) player.redraw()
         }
         lifecycle.addObserver(o)
         onDispose { lifecycle.removeObserver(o) }
@@ -1047,6 +1047,11 @@ private fun displayName(context: Context, uri: Uri): String = runCatching {
  * The finished frame: video cropped to 9:16, zooms, captions and layers.
  * Tap a layer to select it; drag to move it, pinch to resize and twist to turn it.
  */
+/** Draws a paused picture again. A seek to exactly where it is gets skipped, so this goes one millisecond back or forth. */
+private fun ExoPlayer.redraw() {
+    if (!isPlaying && mediaItemCount > 0) seekTo(currentMediaItemIndex, currentPosition xor 1L)
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, onTap: () -> Unit, onOpen: () -> Unit) {
@@ -1099,6 +1104,11 @@ private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, o
                             this.player = player
                             useController = false
                             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                            // A paused picture is only drawn once, so draw it again to fit when the preview settles at a new size.
+                            val redraw = Runnable { player.redraw() }
+                            addOnLayoutChangeListener { v, l, t, r, b, ol, ot, or, ob ->
+                                if (r - l != or - ol || b - t != ob - ot) { v.removeCallbacks(redraw); v.postDelayed(redraw, 120) }
+                            }
                             setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                         }
                     },
