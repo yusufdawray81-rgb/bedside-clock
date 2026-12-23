@@ -822,6 +822,15 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
         }
     }
     if (exporting) {
+        // Phones have few video decoders: hand the preview's over while exporting, then pick up where it was.
+        DisposableEffect(player) {
+            player.stop()
+            bedPlayer.stop()
+            onDispose {
+                player.prepare()
+                bedPlayer.prepare()
+            }
+        }
         ExportSheet(state, onDismiss = { exporting = false })
     }
 }
