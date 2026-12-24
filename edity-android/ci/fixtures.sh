@@ -17,6 +17,10 @@ len=$(ffprobe -v error -show_entries format=duration -of csv=p=0 voice.wav)
 ffmpeg -v error -y -f lavfi -i "gradients=s=1080x1920:r=30:c0=0x33506b:c1=0x8a6f5a:speed=0.02:d=$len" -i voice.wav \
   -vf "drawgrid=w=270:h=240:t=3:c=white@0.25,noise=alls=6:allf=t" -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -shortest raw.mp4
 
+# What newer phones film by default: 10-bit HDR.
+ffmpeg -v error -y -i raw.mp4 -t 8 -c:v libx265 -preset ultrafast -pix_fmt yuv420p10le -tag:v hvc1 \
+  -x265-params "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc" -color_primaries bt2020 -color_trc arib-std-b67 -colorspace bt2020nc -c:a copy hdr.mp4
+
 font=$(fc-match -f '%{file}' 'DejaVu Sans:bold')
 words=("three words here" "one more hour" "read a book" "before you sleep" "go for walks" "every single day" "keep it simple" "follow along now")
 colours=(0x33506b 0x8a6f5a 0x2f5d50 0x6b3350 0x50506b 0x7a5a2f 0x2f4a7a 0x5a2f2f)

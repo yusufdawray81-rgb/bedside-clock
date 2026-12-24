@@ -1,0 +1,24 @@
+# Adds videos the way a person does: through Android's own picker, from every place in the app that asks for one.
+# Sourced by emulator.sh once the app is past its first screen.
+adb shell mkdir -p /sdcard/Movies
+adb push "$FIXTURES/hdr.mp4" /sdcard/Movies/hdr.mp4 > /dev/null; sleep 2
+adb push "$FIXTURES/raw.mp4" /sdcard/Movies/talking.mp4 > /dev/null
+adb shell touch /sdcard/Movies/talking.mp4
+adb shell content call --uri content://media --method scan_volume --arg external_primary > /dev/null; sleep 5
+seen() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -oE '(text|content-desc)="[^"]+"' | cut -d'"' -f2 | tr '\n' '|' | cut -c1-600; echo; }
+choose() { sleep 5; shot "$1-a" 1; echo "PICK $1 picker: $(seen)"; tap "${2:-with duration 00:24}"; sleep 2; tap '(Add|Done|Select)( \(|"|\b)'; }
+home() { adb shell am force-stop com.dawray.edity.app; adb shell am start -W -n com.dawray.edity.app/com.dawray.edity.MainActivity > /dev/null; sleep 4; }
+home; tap "(New project|Pick clips)"; choose pick-1-project; shot pick-1-project-b 8; echo "PICK 1 after: $(seen)"
+tap "Add clips"; choose pick-2-add; shot pick-2-add-b 4; echo "PICK 2 after: $(seen)"
+home; tap "Normal editing"; sleep 2; tap "New edit"; choose pick-3-normal; shot pick-3-normal-b 8; echo "PICK 3 after: $(seen)"
+home; tap "AI editing"; sleep 2; tap "Edit my clips"; choose pick-4-ai; shot pick-4-ai-b 3; tap "Edit it"; sleep 6; shot pick-4-ai-c 4; echo "PICK 4 after: $(seen)"
+# A second video while the first edit is still going: it has to say so, not drop the clips.
+adb shell input keyevent BACK; sleep 3; tap "AI editing"; sleep 2; tap "Edit my clips"; shot pick-4-ai-d 3; echo "PICK 4 second: $(seen)"
+# HDR. This virtual phone can't play it, so here it only has to say so.
+home; tap "Normal editing"; sleep 2; tap "New edit"; choose pick-4-hdr "with duration 00:08"; shot pick-4-hdr-b 6; echo "PICK HDR after: $(seen)"
+# The phone closes Edity while the picker is open, as phones short of memory do.
+adb shell settings put global always_finish_activities 1
+home; tap "AI editing"; sleep 2; tap "Edit my clips"; choose pick-5-killed; shot pick-5-killed-b 5; echo "PICK 5 after: $(seen)"
+adb shell settings put global always_finish_activities 0
+adb shell pm clear com.dawray.edity.app > /dev/null; home; tap "Add videos"; choose pick-6-reference; shot pick-6-reference-b 6; echo "PICK 6 after: $(seen)"
+ffmpeg -v error -y -pattern_type glob -i "$out/pick-*.png" -vf "scale=240:-1,tile=9x2" -frames:v 1 -q:v 4 "$out/pick.jpg"

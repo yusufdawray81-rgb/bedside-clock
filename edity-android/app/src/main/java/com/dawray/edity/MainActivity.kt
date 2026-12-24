@@ -65,11 +65,17 @@ class MainActivity : ComponentActivity() {
                 val scope = rememberCoroutineScope()
                 // An edit you left running (or that finished while you were away) is the first thing to see.
                 LaunchedEffect(Unit) { if (store.prefs.onboarded && editJob.state.value !is EditState.Idle) nav.navigate("ai-run") }
+                var wait by androidx.compose.runtime.remember { mutableStateOf(false) }
+                if (wait) com.dawray.edity.ui.screens.OneAtATime(onSee = { wait = false; nav.navigate("ai-run") { launchSingleTop = true } }, onClose = { wait = false })
                 shared?.let { uris ->
                     ShareDialog(
                         uris = uris,
                         onDismiss = { shared = null },
                         onChoice = { choice, kept ->
+                            if (choice != ShareChoice.Normal && editJob.state.value is EditState.Running) {
+                                wait = true
+                                return@ShareDialog
+                            }
                             shared = null
                             store.prefs.onboarded = true
                             when (choice) {
