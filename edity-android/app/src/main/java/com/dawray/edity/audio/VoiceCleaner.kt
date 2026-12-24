@@ -62,11 +62,8 @@ class VoiceCleaner(private val context: Context) {
         val hop = frame.capacity() / 2
         val total = (source.duration * RATE).coerceAtLeast(1.0)
         val quiet = ThirdRate((source.duration * AudioDecoder.SAMPLE_RATE).toInt() + 1_000)
-        // The model answers a few hundredths of a second late: measured on the first seconds, then cut off the front.
-        val early = FloatArray(MEASURE)
-        val late = FloatArray(MEASURE)
         var fed = 0L
-        var skip = -1
+        var skip = LATE // still to be cut off the front
         var written = 0L
         RandomAccessFile(file, "rw").use { out ->
             out.setLength(0)
@@ -85,11 +82,6 @@ class VoiceCleaner(private val context: Context) {
                 written += to - from
             }
             val cleaned = FloatArray(hop)
-            fun settle(upTo: Int) {
-                skip = Align.lag(early.copyOf(upTo), late.copyOf(upTo), MOST_LATE)
-                Log.i(TAG, "The model is $skip samples late")
-                save(late, skip.coerceAtMost(upTo), upTo)
-            }
             fun feed(samples: FloatArray, at: Int, count: Int) {
                 frame.clear()
                 for (i in 0 until hop) frame.putShort(if (i < count) (samples[at + i] * 32767).toInt().coerceIn(-32768, 32767).toShort() else 0)
@@ -97,21 +89,10 @@ class VoiceCleaner(private val context: Context) {
                 filter.processFrame(frame)
                 frame.rewind()
                 for (i in 0 until hop) cleaned[i] = frame.getShort() / 32768f
-                if (skip < 0) {
-                    val n = minOf(hop, MEASURE - fed.toInt())
-                    if (n > 0) {
-                        System.arraycopy(samples, at, early, fed.toInt(), minOf(n, count))
-                        System.arraycopy(cleaned, 0, late, fed.toInt(), n)
-                    }
-                    fed += hop
-                    if (fed >= MEASURE) {
-                        settle(MEASURE)
-                        save(cleaned, n, hop)
-                    }
-                } else {
-                    fed += hop
-                    save(cleaned, 0, hop)
-                }
+                fed += hop
+                val cut = minOf(skip, hop)
+                skip -= cut
+                save(cleaned, cut, hop)
             }
             var left = FloatArray(0)
             val heard = AudioDecoder.stream(context, Uri.parse(source.uri), RATE) { chunk ->
@@ -125,8 +106,7 @@ class VoiceCleaner(private val context: Context) {
             if (!heard || fed == 0L) return null
             // The rest, and silence to push out the last late samples.
             if (left.isNotEmpty()) feed(left, 0, left.size)
-            repeat(MOST_LATE / hop + 1) { feed(FloatArray(hop), 0, hop) }
-            if (skip < 0) settle(fed.toInt().coerceAtMost(MEASURE))
+            repeat(LATE / hop + 1) { feed(FloatArray(hop), 0, hop) }
             out.seek(0)
             out.write(WavHeader.mono(RATE, written))
         }
@@ -158,8 +138,8 @@ class VoiceCleaner(private val context: Context) {
         private const val TAG = "VoiceCleaner"
         /** How far the noise is turned down, at most. Removing every trace makes a voice sound hollow. */
         private const val LIMIT_DB = 36f
-        private const val MOST_LATE = 4_800
-        private const val MEASURE = RATE * 6
+        /** The model always answers this many samples late: three of its steps of 480. RealEditTest checks it on a real recording. */
+        private const val LATE = 1_440
     }
 }
 

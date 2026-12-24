@@ -88,7 +88,7 @@ class RealEditTest {
         assertNotNull("the noise remover didn't run", voice)
         val before16 = AudioDecoder.decode(app, Uri.fromFile(raw))
         val after16 = AudioDecoder.decode(app, Uri.fromFile(File(projects.dir(id), voice!!)))
-        val lag = Align.lag(before16, after16, 1_600)
+        val lag = Align.lag(before16, after16, 1_600, before16.size)
         say("voice: ${before16.size} samples in, ${after16.size} out, lag $lag, quietest ${Loudness.noiseFloorDb(before16, 16_000)} dB before, ${Loudness.noiseFloorDb(after16, 16_000)} dB after")
         assertTrue("cleaned voice is $lag samples late", lag <= 16)
         assertEquals(before16.size.toDouble(), after16.size.toDouble(), 1_600.0)
