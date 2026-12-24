@@ -10,7 +10,13 @@ import android.os.Looper
 import android.util.Log
 import android.provider.MediaStore
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.Effect
+import androidx.media3.exoplayer.source.ClippingMediaSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.FilteringMediaSource
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.effect.SpeedChangeEffect
@@ -29,6 +35,8 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import com.dawray.edity.data.ExportFps
 import com.dawray.edity.plan.EditPlan
+import com.dawray.edity.audio.VoiceCleaner
+import com.dawray.edity.render.CleanVoiceProcessor
 import com.dawray.edity.render.CleanupAudioProcessor
 import com.dawray.edity.render.GradeEffect
 import com.dawray.edity.render.JoinFade
@@ -60,6 +68,26 @@ fun segmentItem(plan: EditPlan, index: Int): MediaItem {
                 .build(),
         )
         .build()
+}
+
+/** The noise-free recording of a kept part, if its clip has one. */
+fun cleanVoice(plan: EditPlan, index: Int, dir: File?): File? {
+    val seg = plan.segments[index]
+    val name = plan.sources.first { it.id == seg.src }.voice ?: return null
+    return dir?.let { File(it, name) }?.takeIf { it.isFile }
+}
+
+/** The same part for the preview player, with its cleaned voice in place of the clip's own sound. */
+@OptIn(UnstableApi::class)
+fun previewSource(context: Context, plan: EditPlan, index: Int, dir: File?): MediaSource {
+    val factory = DefaultMediaSourceFactory(context)
+    val voice = cleanVoice(plan, index, dir) ?: return factory.createMediaSource(segmentItem(plan, index))
+    val seg = plan.segments[index]
+    val picture = FilteringMediaSource(factory.createMediaSource(MediaItem.fromUri(plan.sources.first { it.id == seg.src }.uri)), C.TRACK_TYPE_VIDEO)
+    val sound = factory.createMediaSource(MediaItem.fromUri(Uri.fromFile(voice)))
+    // clipDurations: the picture and the cleaned sound can differ by a few milliseconds at the very end.
+    val both = MergingMediaSource(true, true, picture, sound)
+    return ClippingMediaSource(both, (seg.`in` * 1000).toLong() * 1000, (seg.out * 1000).toLong() * 1000)
 }
 
 /** The clip's own sound at its speed, with the voice kept at its normal pitch. First, so everything after it works in finished-video time. */
@@ -125,8 +153,10 @@ class Exporter(private val context: Context) {
                 plan.videoVolume.takeIf { it != 1.0 }?.let { VolumeAudioProcessor(it) },
             )
             val items = plan.segments.indices.map { i ->
+                // Goes before the speed change: it is read at the clip's own pace.
+                val voice = cleanVoice(plan, i, dir)?.let { listOf(CleanVoiceProcessor(it, VoiceCleaner.RATE, plan.segments[i].`in`)) }.orEmpty()
                 EditedMediaItem.Builder(segmentItem(plan, i))
-                    .setEffects(Effects(speedSound(plan.segments[i].speed) + JoinFade(plan.segments[i].length) + audioEffects, speedPicture(plan.segments[i].speed) + videoEffects))
+                    .setEffects(Effects(voice + speedSound(plan.segments[i].speed) + JoinFade(plan.segments[i].length) + audioEffects, speedPicture(plan.segments[i].speed) + videoEffects))
                     .build()
             }
             val speech = EditedMediaItemSequence(items)

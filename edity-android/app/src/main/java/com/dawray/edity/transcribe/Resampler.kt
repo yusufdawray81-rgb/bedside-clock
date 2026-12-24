@@ -3,8 +3,14 @@ package com.dawray.edity.transcribe
 /** Streaming linear resampler to a fixed output rate. */
 class Resampler(private val outRate: Int) {
     private var data = FloatArray(outRate * 60)
+
+    /** Samples made since the start, taken or not. */
     var size = 0
         private set
+    private var taken = 0
+
+    /** Samples made but not yet [take]n. */
+    val waiting: Int get() = size - taken
     private var inCount = 0L
     private var prev = 0f
 
@@ -21,9 +27,13 @@ class Resampler(private val outRate: Int) {
     }
 
     private fun add(v: Float) {
-        if (size == data.size) data = data.copyOf(data.size * 2)
-        data[size++] = v
+        if (waiting == data.size) data = data.copyOf(data.size * 2)
+        data[waiting] = v
+        size++
     }
 
-    fun result(): FloatArray = data.copyOf(size)
+    fun result(): FloatArray = data.copyOf(waiting)
+
+    /** Hands over what is ready and forgets it. */
+    fun take(): FloatArray = result().also { taken = size }
 }

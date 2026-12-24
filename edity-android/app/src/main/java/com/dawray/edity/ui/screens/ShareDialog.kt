@@ -58,7 +58,7 @@ fun ShareDialog(uris: List<Uri>, onChoice: (ShareChoice, List<String>) -> Unit, 
                 Edi(size = 64.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(if (uris.size == 1) "Got your video" else "Got your ${uris.size} videos", style = MaterialTheme.typography.titleLarge)
+                    Text(if (uris.size == 1) "got your video" else "got your ${uris.size} videos", style = MaterialTheme.typography.titleLarge)
                     Text(busy ?: problem ?: "What shall we do with ${if (uris.size == 1) "it" else "them"}?", style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted)
                 }
             }

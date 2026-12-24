@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +45,7 @@ fun VolumeSheet(title: String, max: Double, value: Double, onDismiss: () -> Unit
     EditySheet(onDismissRequest = { if (v.toDouble() != value) onDone(v.toDouble()); onDismiss() }) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                Text(title.lowercase(), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 Text("${(v * 100).toInt()}%", style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"), color = EdityColors.Muted)
             }
             Spacer(Modifier.height(12.dp))
@@ -65,7 +66,7 @@ private sealed interface ExportStep {
 /** "Next": export in 1080p, save to the gallery, then share. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExportSheet(state: EditorState, onDismiss: () -> Unit) {
+fun ExportSheet(state: EditorState, start: Boolean = false, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var step by remember { mutableStateOf<ExportStep>(ExportStep.Ready) }
@@ -74,6 +75,34 @@ fun ExportSheet(state: EditorState, onDismiss: () -> Unit) {
         view.keepScreenOn = step is ExportStep.Running
         onDispose { view.keepScreenOn = false }
     }
+    fun export() {
+        step = ExportStep.Running(0f)
+        com.dawray.edity.edit.KeepGoing.start(context, "Exporting your video")
+        scope.launch {
+            step = try {
+                val uri = Exporter(context).export(state.planForExport(), state.dir) { p ->
+                    step = ExportStep.Running(p)
+                    com.dawray.edity.edit.KeepGoing.update(context, p, "Saving it to your gallery")
+                }
+                state.markExported()
+                // Learn from what you changed in an AI edit.
+                val learned = withContext(Dispatchers.IO) {
+                    runCatching { StyleStore(context).learnFromExport(state.dir, state.committed) }.getOrNull()
+                }
+                com.dawray.edity.edit.KeepGoing.finish(context, "Your video is saved", "It's in your gallery, in the Edity album.")
+                ExportStep.Done(uri, learned)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                com.dawray.edity.edit.KeepGoing.stop(context)
+                throw e
+            } catch (e: Exception) {
+                com.dawray.edity.edit.KeepGoing.finish(context, "The export didn't work", e.message ?: "Something went wrong.")
+                ExportStep.Failed(e.message ?: "Something went wrong.")
+            }
+        }
+    }
+    // From the quick check "save it" already said yes: go as soon as the sound is mixed.
+    var asked by remember { mutableStateOf(!start) }
+    LaunchedEffect(asked, state.mixing) { if (!asked && !state.mixing) { asked = true; export() } }
     EditySheet(onDismissRequest = { if (step !is ExportStep.Running) onDismiss() }, locked = step is ExportStep.Running) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding(),
@@ -81,7 +110,7 @@ fun ExportSheet(state: EditorState, onDismiss: () -> Unit) {
         ) {
             when (val s = step) {
                 ExportStep.Ready -> {
-                    Text("Export", style = MaterialTheme.typography.headlineSmall)
+                    Text("export", style = MaterialTheme.typography.headlineSmall)
                     Spacer(Modifier.height(16.dp))
                     Column(Modifier.clip(RoundedCornerShape(16.dp)).background(EdityColors.SurfaceHigh)) {
                         ExportFact("Quality", "1080p, 60 fps")
@@ -94,31 +123,7 @@ fun ExportSheet(state: EditorState, onDismiss: () -> Unit) {
                     GoldenButton(
                         text = if (state.mixing) "Mixing the sound…" else "Export video",
                         enabled = !state.mixing,
-                        onClick = {
-                            step = ExportStep.Running(0f)
-                            com.dawray.edity.edit.KeepGoing.start(context, "Exporting your video")
-                            scope.launch {
-                                step = try {
-                                    val uri = Exporter(context).export(state.planForExport(), state.dir) { p ->
-                                        step = ExportStep.Running(p)
-                                        com.dawray.edity.edit.KeepGoing.update(context, p, "Saving it to your gallery")
-                                    }
-                                    state.markExported()
-                                    // Learn from what you changed in an AI edit.
-                                    val learned = withContext(Dispatchers.IO) {
-                                        runCatching { StyleStore(context).learnFromExport(state.dir, state.committed) }.getOrNull()
-                                    }
-                                    com.dawray.edity.edit.KeepGoing.finish(context, "Your video is saved", "It's in your gallery, in the Edity album.")
-                                    ExportStep.Done(uri, learned)
-                                } catch (e: kotlinx.coroutines.CancellationException) {
-                                    com.dawray.edity.edit.KeepGoing.stop(context)
-                                    throw e
-                                } catch (e: Exception) {
-                                    com.dawray.edity.edit.KeepGoing.finish(context, "The export didn't work", e.message ?: "Something went wrong.")
-                                    ExportStep.Failed(e.message ?: "Something went wrong.")
-                                }
-                            }
-                        },
+                        onClick = ::export,
                     )
                 }
                 is ExportStep.Running -> {
@@ -132,7 +137,7 @@ fun ExportSheet(state: EditorState, onDismiss: () -> Unit) {
                 is ExportStep.Done -> {
                     Edi(size = 120.dp)
                     Spacer(Modifier.height(8.dp))
-                    Text("It's in your gallery", style = MaterialTheme.typography.headlineSmall)
+                    Text("it’s in your gallery", style = MaterialTheme.typography.headlineSmall)
                     s.learned?.let {
                         Spacer(Modifier.height(8.dp))
                         Text(it, style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted, textAlign = TextAlign.Center)
@@ -150,7 +155,7 @@ fun ExportSheet(state: EditorState, onDismiss: () -> Unit) {
                     QuietButton("Back to editing", onDismiss)
                 }
                 is ExportStep.Failed -> {
-                    Text("That export didn't work", style = MaterialTheme.typography.headlineSmall)
+                    Text("that export didn’t work", style = MaterialTheme.typography.headlineSmall)
                     Spacer(Modifier.height(8.dp))
                     Text(s.message, style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted)
                     Spacer(Modifier.height(24.dp))

@@ -18,4 +18,18 @@ class ResamplerTest {
         // Output at input positions 0 and 2.
         assertEquals(listOf(0f, 2f), r.result().toList())
     }
+
+    @Test fun resamplerHandsOverInPiecesWhatItWouldGiveAtOnce() {
+        val whole = Resampler(48_000)
+        val parts = Resampler(48_000)
+        val got = mutableListOf<Float>()
+        repeat(100_000) { i ->
+            val v = kotlin.math.sin(i * 0.02).toFloat()
+            whole.push(v, 44_100)
+            parts.push(v, 44_100)
+            if (i % 7_001 == 0) got += parts.take().toList()
+        }
+        got += parts.take().toList()
+        assertEquals(whole.result().toList(), got)
+    }
 }

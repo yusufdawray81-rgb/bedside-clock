@@ -133,7 +133,7 @@ fun VoiceSheet(dir: File, onStart: () -> Unit, onStop: () -> Unit, onDone: (File
             Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp).navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("Voice", style = MaterialTheme.typography.titleLarge)
+            Text("voice", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(4.dp))
             Text(
                 if (recorder == null) "Records from the playhead while the video plays." else "Recording… tap to stop",

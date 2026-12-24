@@ -3,6 +3,7 @@ package com.dawray.edity.edit
 import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
+import com.dawray.edity.audio.VoiceCleaner
 import com.dawray.edity.data.EdiLines
 import com.dawray.edity.data.SettingsStore
 import com.dawray.edity.data.presetById
@@ -33,6 +34,7 @@ import com.dawray.edity.transcribe.AudioDecoder
 import com.dawray.edity.transcribe.ModelStore
 import com.dawray.edity.transcribe.Transcriber
 import kotlinx.coroutines.CoroutineScope
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.isActive
@@ -148,7 +150,24 @@ class EditJob(app: Application) : AndroidViewModel(app) {
     ) {
         /** Where the face is in each source, found once and shared by every clip. */
         var faces: Map<String, com.dawray.edity.look.FaceInfo?>? = null
+        /** Each clip's voice with the noise taken out, made once and shared the same way. */
+        var voices: Map<String, VoiceCleaner.Cleaned>? = null
+        /** The project folder the cleaned sound was written to. */
+        var voicesIn: File? = null
     }
+
+    /**
+     * Takes the noise out from behind the voice in every clip with talking.
+     * Clips over ten minutes keep the lighter clean-up, which needs no waiting.
+     */
+    private fun voicesOf(prep: Prepared, dir: File, quiet: Boolean, at: Float): Map<String, VoiceCleaner.Cleaned> =
+        prep.voices ?: run {
+            val spoken = prep.words.mapTo(HashSet()) { it.src }
+            val cleaner = VoiceCleaner(getApplication())
+            prep.sources.filter { it.id in spoken && it.duration <= 600 }.mapNotNull { s ->
+                cleaner.clean(s, dir) { p -> if (!quiet) report(Step.Look, at, "Taking the noise out of your voice: ${(p * 100).toInt()}%") }?.let { s.id to it }
+            }.toMap()
+        }.also { prep.voices = it; prep.voicesIn = dir }
 
     private fun prepare(clips: List<String>, transcribeTo: Float): Prepared {
         val ctx = getApplication<Application>()
@@ -335,7 +354,16 @@ class EditJob(app: Application) : AndroidViewModel(app) {
             b.left to b.top
         }
         val kinded = cut.copy(reframe = reframe, kind = kind.kind.id, kindWhy = kind.why.ifBlank { null })
-        var looked = LookBuilder.apply(kinded, style, prep.audio, lookFaces, aiHook)
+        val projects = Projects(ctx)
+        val id = projects.newId()
+        val dir = projects.dir(id)
+        // The cleaned voice lives in the project, next to its photos.
+        val voices = if (montage) emptyMap() else voicesOf(prep, dir, quiet, at(0.15f))
+        prep.voicesIn?.takeIf { it != dir }?.let { made -> voices.values.forEach { File(made, it.file).copyTo(File(dir, it.file), overwrite = true) } }
+        val heard = kinded.copy(sources = kinded.sources.map { it.copy(voice = voices[it.id]?.file) })
+        var looked = LookBuilder.apply(heard, style, prep.audio + voices.mapValues { it.value.samples }, lookFaces, aiHook)
+        // Nothing left to gate: turning the gaps down on top would only make the voice pump.
+        if (voices.isNotEmpty() && heard.words.all { it.src in voices }) looked = looked.copy(audio = looked.audio?.copy(denoise = false))
         if (profile != null) {
             val anchor = if (talking) eyes else null
             val shown = face?.let { Layout.toOutput(it.box, it.frameW, it.frameH, outW, outH, reframe?.cx ?: 0.5) }?.takeIf { talking }
@@ -359,9 +387,6 @@ class EditJob(app: Application) : AndroidViewModel(app) {
         // (A learned style decides its own transitions, copied from the owner's videos; montages cut on the beat.)
         if (profile == null && !montage) looked = com.dawray.edity.presets.AutoPresets.apply(looked, com.dawray.edity.presets.AutoPresets.energyFromPace(style.zoomEvery))
 
-        val projects = Projects(ctx)
-        val id = projects.newId()
-        val dir = projects.dir(id)
         val picker: ((List<com.dawray.edity.look.TimedWord>, Int) -> List<PhotoPick>?)? = if (brain.isReady && !montage) {
             { words, count ->
                 if (!quiet) report(Step.Extras, at(0.3f), "Choosing photo moments…")

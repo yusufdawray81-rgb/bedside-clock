@@ -53,7 +53,7 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
             LargeTitle("Settings")
             Column(Modifier.padding(horizontal = EditySpace.edge)) {
-                Text("Caption words", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 10.dp))
+                Text("caption words", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 10.dp))
                 Spellings(store)
                 GroupNote("Names and words I should spell your way. If I keep hearing one wrong, type what I write, an equals sign, then what you want: dawood=Dawud.")
 

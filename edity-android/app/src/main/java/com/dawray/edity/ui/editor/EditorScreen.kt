@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Autorenew
@@ -127,7 +128,7 @@ import com.dawray.edity.edit.Projects
 import com.dawray.edity.edit.PhotoOps
 import com.dawray.edity.edit.TimelineOps
 import com.dawray.edity.edit.TitleOps
-import com.dawray.edity.edit.segmentItem
+import com.dawray.edity.edit.previewSource
 import com.dawray.edity.look.Zooms
 import com.dawray.edity.plan.AudioClip
 import com.dawray.edity.plan.Source
@@ -212,7 +213,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
     // Rebuild the clip list when the cut changes, staying at the same moment.
     LaunchedEffect(committed.segments, committed.sources) {
         val pos = TimelineOps.positionAt(committed, state.time)
-        player.setMediaItems(committed.segments.indices.map { segmentItem(committed, it) }, pos.index, (TimelineOps.sourceTime(committed, pos) * 1000).toLong())
+        player.setMediaSources(committed.segments.indices.map { previewSource(context, committed, it, state.dir) }, pos.index, (TimelineOps.sourceTime(committed, pos) * 1000).toLong())
         player.prepare()
     }
     // Leaving the app stops the video, and coming back draws the paused picture again.
@@ -230,6 +231,13 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
         liveGrade.matrix = ColorGrade.columnMajor(state.plan.grade)
         // Paused: show the new colour on the current frame.
         if (!player.isPlaying) player.seekTo(player.currentMediaItemIndex, player.currentPosition)
+    }
+    // The preview is as loud as the finished video, so what you check is what you post.
+    DisposableEffect(player, committed.audio?.gainDb) {
+        val boost = committed.audio?.gainDb?.takeIf { it > 0.5 }?.let { db ->
+            runCatching { android.media.audiofx.LoudnessEnhancer(player.audioSessionId).apply { setTargetGain((db * 100).toInt().coerceAtMost(2_400)); enabled = true } }.getOrNull()
+        }
+        onDispose { boost?.release() }
     }
     LaunchedEffect(committed.videoVolume) { player.volume = committed.videoVolume.toFloat().coerceIn(0f, 1f) }
     LaunchedEffect(state.bed) {
@@ -341,6 +349,8 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
         }
     }
     var fullscreen by remember { mutableStateOf(false) }
+    // A fresh AI edit opens on the quick check: read it, fix it, save it.
+    var checking by androidx.compose.runtime.saveable.rememberSaveable(projectId) { mutableStateOf(clipsMade > 0) }
     var unsure by remember { mutableStateOf<Pair<String, List<EdiCommands.Kind>>?>(null) }
     var cutoutNext by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
@@ -402,7 +412,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
     }
 
     fun cleanSound() {
-        state.runJob("Listening to your sound…", ::say, { _ -> tools.cleanSound(state.committed) }) {
+        state.runJob("Taking the noise out…", ::say, { _ -> tools.cleanSound(state.committed, state.dir) }) {
             state.edi("Voice cleaned and levelled.")
         }
     }
@@ -543,9 +553,41 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
     BackHandler(enabled = fullscreen) { fullscreen = false }
     BackHandler(enabled = !fullscreen && state.selection != null) { state.selection = null }
 
+    /** Goes to a moment of the finished video, with the timeline on screen or not. */
+    fun goTo(t: Double) {
+        player.pause()
+        state.time = t.coerceIn(0.0, state.committed.duration)
+        val pos = TimelineOps.positionAt(state.committed, state.time)
+        player.seekTo(pos.index, (TimelineOps.sourceTime(state.committed, pos) * 1000).toLong())
+        if (bedPlayer.mediaItemCount > 0) bedPlayer.seekTo((state.time * 1000).toLong())
+        scope.launch { scroll.scrollTo((state.time * pps).roundToInt()) }
+    }
+
     val plan = state.plan
-    Box(Modifier.fillMaxSize().background(EdityColors.Navy).safeDrawingPadding()) {
-        if (fullscreen) {
+    Box(Modifier.fillMaxSize().background(EdityColors.Navy).then(if (checking && !fullscreen) Modifier else Modifier.safeDrawingPadding())) {
+        if (checking && !fullscreen) {
+            QuickCheck(
+                plan = state.committed,
+                dir = state.dir,
+                time = { state.time },
+                playing = playing,
+                canUndo = state.canUndo,
+                note = state.ediLine,
+                actions = CheckActions(
+                    close = onClose,
+                    play = ::togglePlay,
+                    seek = ::goTo,
+                    undo = { player.pause(); state.undo() },
+                    commit = { next -> player.pause(); state.commit(next) },
+                    fixWord = { i -> phrase = TimelineRows(state.committed).captions.firstOrNull { g -> g.words.any { it.index == i } }?.words?.first()?.index },
+                    title = { player.pause(); sheet = Sheet.Title },
+                    swapPhoto = { i -> sheet = Sheet.Photos(i) },
+                    addPhoto = { sheet = Sheet.Photos(null) },
+                    editMore = { player.pause(); checking = false },
+                    save = { player.pause(); exporting = true },
+                ),
+            ) { m -> Preview(state, player, m, onTap = ::togglePlay, onOpen = {}, edge = 0.dp) }
+        } else if (fullscreen) {
             Column(Modifier.fillMaxSize()) {
                 Preview(state, player, Modifier.weight(1f).fillMaxWidth(), onTap = ::togglePlay, onOpen = ::openPicked)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -740,6 +782,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                             Tool("Sound FX", Icons.Rounded.GraphicEq) { sheet = Sheet.Sfx },
                             Tool("Voice", Icons.Rounded.Mic) { sheet = Sheet.Voice },
                             Tool("Script", Icons.Rounded.Description) { openScript() },
+                            Tool("Quick check", Icons.Rounded.Checklist) { player.pause(); checking = true },
                             Tool("Why?", Icons.Rounded.Lightbulb) { player.pause(); sheet = Sheet.Why },
                             Tool("Transitions", Icons.Rounded.SwapHoriz) { sheet = Sheet.Transitions },
                             Tool("Adjust", Icons.Rounded.Tune) { sheet = Sheet.Adjust },
@@ -947,7 +990,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
         AlertDialog(
             onDismissRequest = { unsure = null },
             containerColor = EdityColors.Sheet,
-            title = { Text("Did you mean…", style = MaterialTheme.typography.titleLarge) },
+            title = { Text("did you mean…", style = MaterialTheme.typography.titleLarge) },
             text = {
                 Column {
                     Text("I wasn't sure what \u201C${request.take(60)}\u201D means, so I'd rather ask than guess.", color = EdityColors.Muted)
@@ -1003,7 +1046,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
                 bedPlayer.prepare()
             }
         }
-        ExportSheet(state, onDismiss = { exporting = false })
+        ExportSheet(state, start = checking, onDismiss = { exporting = false })
     }
 }
 
@@ -1052,7 +1095,7 @@ private fun ExoPlayer.redraw() {
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, onTap: () -> Unit, onOpen: () -> Unit) {
+private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, onTap: () -> Unit, onOpen: () -> Unit, edge: androidx.compose.ui.unit.Dp = 8.dp) {
     val context = LocalContext.current
     val plan = state.plan
     val layerPainter = remember(state.dir) { LayerPainter(context, state.dir) }
@@ -1064,7 +1107,7 @@ private fun Preview(state: EditorState, player: ExoPlayer, modifier: Modifier, o
     val looksPainter = remember(plan.looks, plan.transitions) { LooksPainter(plan) }
     val currentPainter by rememberUpdatedState(painter)
     val currentTap by rememberUpdatedState(onTap)
-    Box(modifier.padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.padding(horizontal = edge * 2, vertical = edge), contentAlignment = Alignment.Center) {
         val ratio = if (plan.aspect == "16:9") 16f / 9f else 9f / 16f
         Box(
             Modifier

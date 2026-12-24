@@ -75,7 +75,13 @@ data class EditPlan(
 data class Reframe(val cx: Double, val srcAspect: Double)
 
 @Serializable
-data class Source(val id: String, val uri: String, val duration: Double)
+data class Source(
+    val id: String,
+    val uri: String,
+    val duration: Double,
+    /** A sound file in the project with the noise taken out, played instead of the clip's own sound. */
+    val voice: String? = null,
+)
 
 @Serializable
 data class Segment(

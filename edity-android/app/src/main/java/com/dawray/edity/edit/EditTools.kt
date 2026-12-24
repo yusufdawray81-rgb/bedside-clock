@@ -7,6 +7,7 @@ import android.net.Uri
 import com.dawray.edity.audio.Bed
 import com.dawray.edity.audio.Loudness
 import com.dawray.edity.audio.Sfx
+import com.dawray.edity.audio.VoiceCleaner
 import com.dawray.edity.plan.AudioFx
 import com.dawray.edity.plan.Captions
 import com.dawray.edity.plan.EditPlan
@@ -113,9 +114,12 @@ class EditTools(private val context: Context) {
     }
 
     /** Noise reduction, and the level set to -14 LUFS like most short videos. */
-    fun cleanSound(plan: EditPlan): EditPlan {
+    fun cleanSound(before: EditPlan, dir: File): EditPlan {
+        val cleaner = VoiceCleaner(context)
+        val cleaned = before.sources.associate { it.id to cleaner.clean(it, dir) }
+        val plan = before.copy(sources = before.sources.map { it.copy(voice = cleaned[it.id]?.file ?: it.voice) })
         val rate = AudioDecoder.SAMPLE_RATE
-        val audio = plan.sources.associate { it.id to runCatching { AudioDecoder.decode(context, Uri.parse(it.uri), rate) }.getOrDefault(FloatArray(0)) }
+        val audio = plan.sources.associate { it.id to (cleaned[it.id]?.samples ?: runCatching { AudioDecoder.decode(context, Uri.parse(it.uri), rate) }.getOrDefault(FloatArray(0))) }
         val kept = plan.segments.flatMap { s ->
             val a = audio[s.src] ?: return@flatMap emptyList<Float>()
             val from = (s.`in` * rate).toInt().coerceIn(0, a.size)
@@ -129,6 +133,7 @@ class EditTools(private val context: Context) {
                 measuredLufs = measured,
                 gainDb = measured?.let { Loudness.gainDb(it) } ?: 0.0,
                 gateDb = (floor + 6.0).coerceAtMost(-40.0),
+                denoise = cleaned.values.all { it == null },
             ),
         )
     }

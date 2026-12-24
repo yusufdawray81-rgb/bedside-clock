@@ -14,13 +14,31 @@ object AudioDecoder {
 
     fun decode(context: Context, uri: Uri, rate: Int = SAMPLE_RATE, maxSeconds: Double = Double.MAX_VALUE): FloatArray {
         val limit = if (maxSeconds == Double.MAX_VALUE) Int.MAX_VALUE else (maxSeconds * rate).toInt()
+        val out = Resampler(rate)
+        read(context, uri, out) { out.size < limit }
+        return out.result().let { if (it.size > limit) it.copyOf(limit) else it }
+    }
+
+    /** The same, a bit at a time, so a long clip never has to fit in memory. False when the clip has no sound. */
+    fun stream(context: Context, uri: Uri, rate: Int, onSamples: (FloatArray) -> Unit): Boolean {
+        val out = Resampler(rate)
+        val some = read(context, uri, out) {
+            if (out.waiting >= rate) onSamples(out.take())
+            true
+        }
+        if (out.waiting > 0) onSamples(out.take())
+        return some
+    }
+
+    /** Decodes into [out] until the end, or until [more] says to stop. False when there is no sound track. */
+    private fun read(context: Context, uri: Uri, out: Resampler, more: () -> Boolean): Boolean {
         val extractor = MediaExtractor()
         extractor.setDataSource(context, uri, null)
         val track = (0 until extractor.trackCount).firstOrNull {
             extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
         } ?: run {
             extractor.release()
-            return FloatArray(0) // a clip with no sound: nothing to transcribe
+            return false // a clip with no sound: nothing to transcribe
         }
         extractor.selectTrack(track)
         val format = extractor.getTrackFormat(track)
@@ -28,7 +46,6 @@ object AudioDecoder {
         codec.configure(format, null, null, 0)
         codec.start()
 
-        val out = Resampler(rate)
         var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
         var inRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         var floatPcm = false
@@ -82,7 +99,7 @@ object AudioDecoder {
                         }
                         codec.releaseOutputBuffer(outIdx, false)
                         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
-                        if (out.size >= limit) break
+                        if (!more()) break
                     }
                 }
             }
@@ -91,6 +108,6 @@ object AudioDecoder {
             codec.release()
             extractor.release()
         }
-        return out.result().let { if (it.size > limit) it.copyOf(limit) else it }
+        return true
     }
 }

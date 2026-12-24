@@ -8,6 +8,7 @@ image="system-images;android-${API:-34};google_apis;x86_64"
 yes | sdkmanager "$image" emulator platform-tools > /dev/null
 echo no | avdmanager create avd -n edity -k "$image" -d pixel_6 --force
 emulator -avd edity -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 6144 -cores 4 > "$out/emulator.log" 2>&1 &
+emulator=$!
 sleep 15; cat "$out/emulator.log"
 timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { cat "$out/emulator.log"; exit 1; }
 adb shell settings put global window_animation_scale 0
@@ -20,8 +21,11 @@ adb logcat -c
 [ -n "${QUICK:-}" ] || timeout 2100 adb shell am instrument -w com.dawray.edity.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/tests.txt"
 adb pull /sdcard/Android/data/com.dawray.edity.app/files "$out/" || true
 
+# From here on nothing may hang, and when the virtual phone itself dies the log says so at once.
+adb() { timeout 90 "$(type -P adb)" "$@"; }
 # The app itself: open it, look at each tab, then open the edit that was just made.
-shot() { sleep "$2"; adb exec-out screencap -p > "$out/$1.png"; }
+alive() { kill -0 "$emulator" 2> /dev/null || { echo "THE VIRTUAL PHONE DIED before $1"; tail -20 "$out/emulator.log"; exit 1; }; }
+shot() { sleep "$2"; alive "$1"; adb exec-out screencap -p > "$out/$1.png"; }
 adb shell am start -W -n com.dawray.edity.app/com.dawray.edity.MainActivity
 shot app-1-first 8
 tap() { # taps the first thing whose text or description matches
@@ -48,6 +52,16 @@ tap "Normal editing"; shot app-4-normal 4
 tap "Carry on with"; sleep 8; tap "Play"; shot app-5-editor 3; tap "Pause"
 tap 'Captions"'; shot app-6-captions 4
 tap "Done"; sleep 2
+# The quick check: the edit as a page to read. Cut a word, put it back, and look at what a photo offers.
+for _ in 1 2 3 4 5; do
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -q 'Quick check"' && break
+  adb shell input swipe 900 2270 300 2270 300; sleep 1
+done
+tap 'Quick check"'; shot check-1-page 4
+tap 'three"'; shot check-2-word 2; tap "Cut it"; shot check-3-cut 3; tap "Undo"; sleep 2
+tap "Photo 1,"; shot check-4-photo 2; tap "Done with this"; sleep 1; tap "Play"; shot check-5-playing 3; tap "Pause"
+adb shell input swipe 500 1700 500 700 300; shot check-6-more 2
+tap "Edit more"; sleep 2; adb shell input swipe 200 2270 1000 2270 200; adb shell input swipe 200 2270 1000 2270 200; sleep 1
 # The web photos, the way a person would use them.
 tap 'Photos"'; shot edit-1-photos 3
 tap "reading book"; shot edit-2-search 14
@@ -77,6 +91,7 @@ ffmpeg -v error -y -i "$out/files/export.mp4" -vf "fps=2,scale=216:-1,tile=8x5" 
 ffmpeg -v error -y -pattern_type glob -i "$out/app-*.png" -vf "scale=270:-1,tile=9x1" -frames:v 1 -q:v 4 "$out/app.jpg" && picture app "$out/app.jpg"
 ffmpeg -v error -y -i "$out/files/speed.mp4" -vf "fps=4,scale=150:-1,tile=11x2" -frames:v 1 -q:v 5 "$out/speed.jpg" && picture speed "$out/speed.jpg"
 ffmpeg -v error -y -pattern_type glob -i "$out/edit-*.png" -vf "scale=300:-1,tile=9x1" -frames:v 1 -q:v 4 "$out/edit.jpg" && picture edit "$out/edit.jpg"
+ffmpeg -v error -y -pattern_type glob -i "$out/check-*.png" -vf "scale=360:-1,tile=6x1" -frames:v 1 -q:v 4 "$out/check.jpg" && picture check "$out/check.jpg"
 picture pick "$out/pick.jpg"
 grep -E "FATAL EXCEPTION|ANR in com.dawray" "$out/logcat.txt" && exit 1
 crashed && exit 1

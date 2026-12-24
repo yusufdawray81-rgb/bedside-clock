@@ -8,6 +8,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.dawray.edity.audio.Loudness
 import com.dawray.edity.data.ExportFps
 import com.dawray.edity.data.SettingsStore
 import com.dawray.edity.data.SpeechQuality
@@ -22,6 +23,7 @@ import com.dawray.edity.plan.Layer
 import com.dawray.edity.plan.Segment
 import com.dawray.edity.plan.Source
 import com.dawray.edity.style.RefAnalyzer
+import com.dawray.edity.transcribe.AudioDecoder
 import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
@@ -45,6 +47,18 @@ class RealEditTest {
     private fun say(line: String) {
         Log.i("RealEdit", line)
         File(out, "report.txt").appendText(line + "\n")
+    }
+
+    /** How well each spoken tenth of a second matches the same moment of the other recording, worst first. 1 is the same. */
+    private fun inPlace(a: FloatArray, b: FloatArray): List<Double> {
+        val n = 1_600
+        return (0..(minOf(a.size, b.size) - n) step n).mapNotNull { at ->
+            var ab = 0.0
+            var aa = 0.0
+            var bb = 0.0
+            for (i in at until at + n) { ab += a[i] * b[i]; aa += a[i] * a[i]; bb += b[i] * b[i] }
+            if (aa / n < 2e-4) null else Math.round(ab / Math.sqrt(aa * bb + 1e-9) * 100) / 100.0
+        }.sorted()
     }
 
     @Test
@@ -80,14 +94,24 @@ class RealEditTest {
         plan.overlays.forEach { o -> assertTrue("missing ${o.file}", File(projects.dir(id), o.file).length() > 5_000) }
         assertTrue("pauses were cut", plan.duration < plan.sources.first().duration * 0.85)
 
+        // The noise behind the voice is gone, and the voice is still exactly where it was.
+        val voice = plan.sources.first().voice
+        assertNotNull("the noise remover didn't run", voice)
+        val before16 = AudioDecoder.decode(app, Uri.fromFile(raw))
+        val after16 = AudioDecoder.decode(app, Uri.fromFile(File(projects.dir(id), voice!!)))
+        val match = inPlace(before16, after16)
+        say("voice: ${before16.size} samples in, ${after16.size} out, worst matches ${match.take(5)} of ${match.size}, quietest ${Loudness.noiseFloorDb(before16, 16_000)} dB before, ${Loudness.noiseFloorDb(after16, 16_000)} dB after")
+        assertTrue("the cleaned voice jumps: $match", match.size > 50 && match[match.size / 20] > 0.8)
+        assertEquals(before16.size.toDouble(), after16.size.toDouble(), 1_600.0)
+
         val dir = projects.dir(id)
-        val before = System.currentTimeMillis()
+        val started = System.currentTimeMillis()
         val uri = runBlocking { Exporter(app).export(BedRenderer(app).render(plan, dir), dir, ExportFps.Fps60) { } }
         val file = File(out, "export.mp4")
         app.contentResolver.openInputStream(uri)!!.use { i -> file.outputStream().use { i.copyTo(it) } }
         val r = MediaMetadataRetriever().apply { setDataSource(file.path) }
         val seconds = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() / 1000.0
-        say("export took ${(System.currentTimeMillis() - before) / 1000}s: ${seconds}s, ${file.length() / 1024} KB")
+        say("export took ${(System.currentTimeMillis() - started) / 1000}s: ${seconds}s, ${file.length() / 1024} KB")
         assertTrue("export is ${seconds}s, plan is ${plan.duration}s", abs(seconds - plan.duration) < 0.4)
         val x = MediaExtractor().apply { setDataSource(file.path) }
         val formats = (0 until x.trackCount).map { x.getTrackFormat(it) }
