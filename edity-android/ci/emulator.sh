@@ -8,6 +8,7 @@ image="system-images;android-${API:-34};google_apis;x86_64"
 yes | sdkmanager "$image" emulator platform-tools > /dev/null
 echo no | avdmanager create avd -n edity -k "$image" -d pixel_6 --force
 emulator -avd edity -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 6144 -cores 4 > "$out/emulator.log" 2>&1 &
+emulator=$!
 sleep 15; cat "$out/emulator.log"
 timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { cat "$out/emulator.log"; exit 1; }
 adb shell settings put global window_animation_scale 0
@@ -20,8 +21,11 @@ adb logcat -c
 [ -n "${QUICK:-}" ] || timeout 2100 adb shell am instrument -w com.dawray.edity.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/tests.txt"
 adb pull /sdcard/Android/data/com.dawray.edity.app/files "$out/" || true
 
+# From here on nothing may hang, and when the virtual phone itself dies the log says so at once.
+adb() { timeout 90 "$(type -P adb)" "$@"; }
 # The app itself: open it, look at each tab, then open the edit that was just made.
-shot() { sleep "$2"; adb exec-out screencap -p > "$out/$1.png"; }
+alive() { kill -0 "$emulator" 2> /dev/null || { echo "THE VIRTUAL PHONE DIED before $1"; tail -20 "$out/emulator.log"; exit 1; }; }
+shot() { sleep "$2"; alive "$1"; adb exec-out screencap -p > "$out/$1.png"; }
 adb shell am start -W -n com.dawray.edity.app/com.dawray.edity.MainActivity
 shot app-1-first 8
 tap() { # taps the first thing whose text or description matches
