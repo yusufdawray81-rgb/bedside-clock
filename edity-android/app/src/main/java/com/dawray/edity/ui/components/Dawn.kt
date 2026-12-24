@@ -1,0 +1,62 @@
+package com.dawray.edity.ui.components
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.unit.dp
+import com.dawray.edity.ui.theme.EdityColors
+
+/**
+ * First light: the sky before sunrise over two dunes, the nearer one the same
+ * colour as the page, so the page seems to grow out of it. [behind] is drawn
+ * between the dunes (that's where Edi comes up) and [content] in front.
+ */
+@Composable
+fun Dawn(modifier: Modifier = Modifier, behind: @Composable BoxScope.() -> Unit = {}, content: @Composable BoxScope.() -> Unit = {}) {
+    Box(modifier.clipToBounds().drawBehind { sky(); farDune() }) {
+        behind()
+        Box(Modifier.matchParentSize().drawBehind { nearDune() })
+        content()
+    }
+}
+
+/** Only the sky, for behind a video. Fades into the page at the bottom. */
+fun Modifier.dawnSky(): Modifier = drawBehind {
+    sky()
+    drawRect(Brush.verticalGradient(listOf(EdityColors.Navy.copy(alpha = 0f), EdityColors.Navy), startY = size.height * 0.72f, endY = size.height))
+}
+
+private fun DrawScope.sky() = drawRect(Brush.verticalGradient(*EdityColors.Dawn.toTypedArray()))
+
+private fun DrawScope.farDune() {
+    val h = 118.dp.toPx()
+    dune(h, 0.52f, 0.18f, 0.45f, 0.33f, EdityColors.FarDune)
+}
+
+private fun DrawScope.nearDune() {
+    val h = 118.dp.toPx()
+    dune(h, 0.74f, 0.40f, 0.69f, 0.62f, EdityColors.Navy)
+}
+
+/** One long slope: heights are from the top of a strip [h] tall along the bottom. */
+private fun DrawScope.dune(h: Float, left: Float, crest: Float, middle: Float, right: Float, color: androidx.compose.ui.graphics.Color) {
+    val top = size.height - h
+    val w = size.width
+    drawPath(
+        Path().apply {
+            moveTo(0f, top + h * left)
+            quadraticTo(w * 0.24f, top + h * crest, w * 0.54f, top + h * middle)
+            quadraticTo(w * 0.80f, top + h * (2 * middle - crest) * 0.98f, w, top + h * right)
+            lineTo(w, size.height + 1f)
+            lineTo(0f, size.height + 1f)
+            close()
+        },
+        color,
+    )
+}

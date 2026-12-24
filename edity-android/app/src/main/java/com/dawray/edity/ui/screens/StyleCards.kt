@@ -254,7 +254,7 @@ fun BrainCard(modifier: Modifier = Modifier) {
         AlertDialog(
             onDismissRequest = { confirm = false },
             containerColor = EdityColors.Sheet,
-            title = { Text("Download ${Brain.SIZE_LABEL}?", style = MaterialTheme.typography.titleLarge) },
+            title = { Text("download ${Brain.SIZE_LABEL}?", style = MaterialTheme.typography.titleLarge) },
             text = {
                 Text(
                     (if (wifi) "" else "You're not on Wi-Fi, so this will use your mobile data. ") +
@@ -270,7 +270,7 @@ fun BrainCard(modifier: Modifier = Modifier) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             containerColor = EdityColors.Sheet,
-            title = { Text("Remove Edi's brain?", style = MaterialTheme.typography.titleLarge) },
+            title = { Text("remove edi’s brain?", style = MaterialTheme.typography.titleLarge) },
             text = { Text("Frees ${Brain.SIZE_LABEL}. Your style and projects stay. You can download it again any time.", style = MaterialTheme.typography.bodyMedium) },
             confirmButton = {
                 TextAction("Remove", {

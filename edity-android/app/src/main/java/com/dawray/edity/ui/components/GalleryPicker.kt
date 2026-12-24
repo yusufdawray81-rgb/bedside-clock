@@ -147,7 +147,7 @@ fun GalleryPicker(photos: Boolean, single: Boolean, onFiles: () -> Unit, onClose
 @Composable
 private fun Message(title: String, note: String, button: String, onClick: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        Text(title.lowercase(), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Text(note, style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted, textAlign = TextAlign.Center)
         Spacer(Modifier.height(24.dp))

@@ -6,7 +6,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -22,10 +21,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -37,11 +32,13 @@ import com.dawray.edity.ui.components.Edi
 import com.dawray.edity.ui.components.GoldenButton
 import com.dawray.edity.ui.components.Group
 import com.dawray.edity.ui.theme.EdityColors
+import com.dawray.edity.ui.components.Dawn
 import com.dawray.edity.ui.theme.EditySpace
+import androidx.compose.ui.unit.sp
 import com.dawray.edity.ui.theme.Motion
 import kotlin.math.roundToInt
 
-/** While the AI edits: Edi inside a ring that fills, what's happening now, and the steps ticking off. */
+/** While the AI edits: Edi rising as it gets done, what's happening now, and the steps ticking off. */
 @Composable
 fun EditingScreen(job: EditJob, onDone: (String, Int) -> Unit, onBack: () -> Unit) {
     val state by job.state.collectAsState()
@@ -69,36 +66,42 @@ fun EditingView(state: EditState, onStop: () -> Unit = {}, onBack: () -> Unit) {
     val failed = state as? EditState.Failed
     val running = state as? EditState.Running
     var stopping by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().background(EdityColors.Navy).safeDrawingPadding()) {
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Spacer(Modifier.height(48.dp))
-            Ring(if (failed != null) 0f else running?.progress ?: 0f)
-            Spacer(Modifier.height(24.dp))
-            Text(
-                when {
-                    failed != null -> "That didn't work"
-                    running != null -> "${(running.progress * 100).roundToInt()}%"
-                    else -> "Starting"
+    // Edi comes up over the dune as the edit gets done: that's the progress bar.
+    val up by animateFloatAsState((running?.progress ?: 0f).coerceIn(0f, 1f), Motion.smooth(), label = "sunrise")
+    Column(Modifier.fillMaxSize().background(EdityColors.Navy).navigationBarsPadding()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Dawn(
+                Modifier.fillMaxWidth().height(400.dp),
+                behind = {
+                    Edi(Modifier.align(Alignment.BottomCenter).offset { androidx.compose.ui.unit.IntOffset(0, (if (failed != null) 4.dp else (58 - 150 * up).dp).roundToPx()) }, size = 160.dp)
                 },
-                style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
-            )
+            ) {
+                Text(
+                    when {
+                        failed != null -> "that didn’t\nwork"
+                        running != null -> "${(running.progress * 100).roundToInt()}%"
+                        else -> "starting"
+                    },
+                    style = MaterialTheme.typography.displaySmall.copy(fontSize = if (failed == null) 72.sp else 46.sp, lineHeight = if (failed == null) 74.sp else 48.sp),
+                    modifier = Modifier.statusBarsPadding().padding(start = EditySpace.edge, top = 28.dp),
+                )
+            }
+            Column(Modifier.padding(horizontal = EditySpace.edge)) {
             Spacer(Modifier.height(6.dp))
             AnimatedContent(
                 failed?.message ?: running?.detail ?: EdiLines.progressJoke(0),
                 transitionSpec = { fadeIn(tween(220, 90)) togetherWith fadeOut(tween(90)) },
                 label = "line",
             ) { line ->
-                Text(line, style = MaterialTheme.typography.bodyLarge, color = EdityColors.Muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp))
+                Text(line, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp))
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(16.dp))
             if (failed == null) Steps(running?.step ?: Step.entries.first())
             Spacer(Modifier.height(24.dp))
+            }
         }
         if (failed != null) {
-            GoldenButton("Go back", onBack, Modifier.padding(horizontal = 24.dp, vertical = 16.dp))
+            GoldenButton("Go back", onBack, Modifier.padding(horizontal = EditySpace.edge, vertical = 16.dp))
         } else {
             Text(
                 "You can use other apps. I'll tell you when it's ready.",
@@ -111,26 +114,12 @@ fun EditingView(state: EditState, onStop: () -> Unit = {}, onBack: () -> Unit) {
             if (stopping) androidx.compose.material3.AlertDialog(
                 onDismissRequest = { stopping = false },
                 containerColor = EdityColors.Sheet,
-                title = { Text("Stop this edit?", style = MaterialTheme.typography.titleLarge) },
+                title = { Text("stop this edit?", style = MaterialTheme.typography.titleLarge) },
                 text = { Text("What I've done so far won't be kept. Your clips are safe.", color = EdityColors.Muted) },
                 confirmButton = { com.dawray.edity.ui.components.TextAction("Stop", { stopping = false; onStop() }, color = EdityColors.Danger) },
                 dismissButton = { com.dawray.edity.ui.components.TextAction("Keep going", { stopping = false }) },
             )
         }
-    }
-}
-
-@Composable
-private fun Ring(progress: Float) {
-    val p by animateFloatAsState(progress.coerceIn(0f, 1f), Motion.smooth(), label = "ring")
-    Box(Modifier.size(200.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val w = 7.dp.toPx()
-            val box = Size(size.width - w, size.height - w)
-            drawArc(EdityColors.SurfaceHigh, 0f, 360f, false, Offset(w / 2, w / 2), box, style = Stroke(w))
-            if (p > 0f) drawArc(EdityColors.Golden, -90f, 360f * p, false, Offset(w / 2, w / 2), box, style = Stroke(w, cap = StrokeCap.Round))
-        }
-        Edi(size = 144.dp)
     }
 }
 

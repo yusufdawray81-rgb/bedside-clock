@@ -11,6 +11,7 @@ Edity only goes online for these, each one started by you:
 | Speech model (about 550 MB on "Best words", 57 MB on "Fast") | First time you add captions or use AI editing | Hugging Face (whisper.cpp page) | Nothing about you, just the download |
 | Edi's brain (1.6 GB) | Only when you tap "Download Edi's brain" and confirm | Hugging Face (Google's litert-community page) | Nothing about you, just the download |
 | Stock photos | When you search in the Photos tool, or when an AI edit adds pictures | The photo sites of a list picked by hand (StockSnap, Flickr, Wikimedia Commons), and searches on Openverse and Wikimedia Commons (no account, no key) | Search words only (yours, or words from your video in AI editing). The app says it is "EdityVideoEditor", nothing about you |
+| Taking noise out from behind your voice | During an AI edit | Nothing leaves the phone: the noise remover is inside the app | - |
 | Your edit carrying on while you use other apps | While an edit or export runs | Nothing leaves the phone: it is a notification with a progress bar | - |
 
 Your videos, voice, transcripts, style and projects never leave the phone. Transcription, face finding, cutouts, text reading in reference videos and Edi's brain all run on the phone.

@@ -169,3 +169,8 @@ The owner asked to study Cobble (cobble.video, an iPhone AI editor) and bring ov
 - "Remove pauses" now moves text, photos, zooms and the title with the footage.
 
 - **Edity has its own gallery.** On the owner's Honor (MagicOS 10) Android's photo picker never showed, so adding videos did nothing. `data/Gallery.kt` and `ui/components/GalleryPicker.kt` read the phone's own list instead. It needs the "Photos and videos" permission; with "Allow all" the original is used in place, otherwise it's copied. "Files" stays as a way round, and so does Share.
+
+## Cleaner voice, the quick check, and First light (2026-12-24)
+- **Background noise is taken out on the phone** with DeepFilterNet 3 (`audio/VoiceCleaner.kt`, Apache 2.0, inside the app, no download). Each spoken clip of up to 10 minutes gets a cleaned voice file next to it. The picture keeps its own file; the preview and the export swap the sound in. The model answers a little late, so its lateness is measured per clip and trimmed (`audio/Align.kt`). It leaves a trace of room sound (36 dB limit) so the voice doesn't turn hollow.
+- **The quick check.** Asked how much they want to do themselves, the owner said "quick check, then post". An AI edit now opens as a page to read (`edit/Check.kt`, pure and tested; `ui/editor/QuickCheck.kt`). It underlines words that may be clipped, pauses that are still long and lines said twice. The timeline is one tap away ("Edit more").
+- **First light.** The whole app moved from cold blue-black to warm near black, a dawn sky at the moments that matter and the serif of the owner's titles. See `docs/DESIGN.md`.

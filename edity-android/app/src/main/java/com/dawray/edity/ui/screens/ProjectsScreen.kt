@@ -8,8 +8,10 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -42,9 +44,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Projects tab: every project as a 9:16 cover, newest first, and + to start a new one. */
+/** Home: first light with Edi coming up, one button to start an edit, and every edit so far below. */
 @Composable
-fun ProjectsScreen(store: SettingsStore, onOpen: (String) -> Unit, onSettings: () -> Unit, bottomPadding: androidx.compose.ui.unit.Dp) {
+fun ProjectsScreen(store: SettingsStore, onOpen: (String) -> Unit, onSettings: () -> Unit, bottomPadding: androidx.compose.ui.unit.Dp, onNewEdit: () -> Unit) {
     val context = LocalContext.current
     val projects = remember { Projects(context) }
     val scope = rememberCoroutineScope()
@@ -54,8 +56,6 @@ fun ProjectsScreen(store: SettingsStore, onOpen: (String) -> Unit, onSettings: (
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var sortMenu by remember { mutableStateOf(false) }
-    var creating by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
     // Deleting waits a few seconds, so a slip can be taken back.
     var binned by remember { mutableStateOf<ProjectCard?>(null) }
     fun emptyBin() {
@@ -67,15 +67,6 @@ fun ProjectsScreen(store: SettingsStore, onOpen: (String) -> Unit, onSettings: (
     LaunchedEffect(binned) { if (binned != null) { delay(5_000); emptyBin() } }
     LaunchedEffect(reload) { cards = withContext(Dispatchers.IO) { projects.cards() } }
 
-    val newProject = rememberVideoPicker { uris ->
-        creating = true
-        scope.launch {
-            val id = withContext(Dispatchers.IO) { runCatching { projects.create(uris.map { it.toString() }) }.getOrNull() }
-            creating = false
-            if (id == null) error = "I couldn't open those clips. Try picking them again." else onOpen(id)
-        }
-    }
-
     val shown = remember(cards, sort, query, binned) {
         val list = cards.orEmpty().filter { it.id != binned?.id }.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
         when (sort) {
@@ -85,16 +76,35 @@ fun ProjectsScreen(store: SettingsStore, onOpen: (String) -> Unit, onSettings: (
         }
     }
 
-    Box(Modifier.fillMaxSize().statusBarsPadding()) {
-        Column(Modifier.fillMaxSize()) {
-            if (searching) {
-                SearchBar(query, { query = it }, onClose = { searching = false; query = "" })
-            } else {
-                LargeTitle("Projects") {
-                    if (!cards.isNullOrEmpty()) {
-                        RoundButton(Icons.Rounded.Search, "Search", { searching = true })
+    val grid = rememberLazyGridState()
+    val wide = GridItemSpan(2)
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            state = grid,
+            columns = GridCells.Fixed(2),
+            contentPadding = PaddingValues(bottom = bottomPadding + 24.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            item(key = "sky", span = { wide }) { Morning(onSettings, onNewEdit) }
+            val list = cards
+            if (list != null && list.none { it.id != binned?.id }) {
+                item(key = "none", span = { wide }) {
+                    Text(
+                        "Your edits will be here. Pick a video of you talking and I'll cut the pauses, add captions and find photos for what you say.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = EdityColors.Muted,
+                        modifier = Modifier.padding(horizontal = EditySpace.edge, vertical = 8.dp),
+                    )
+                }
+            } else if (list != null) {
+                item(key = "head", span = { wide }) {
+                    if (searching) SearchBar(query, { query = it }, onClose = { searching = false; query = "" })
+                    else Row(Modifier.fillMaxWidth().padding(start = EditySpace.edge, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("your edits", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                        RoundButton(Icons.Rounded.Search, "Search", { searching = true }, filled = false)
                         Box {
-                            RoundButton(Icons.AutoMirrored.Rounded.Sort, "Sort", { sortMenu = true })
+                            RoundButton(Icons.AutoMirrored.Rounded.Sort, "Sort", { sortMenu = true }, filled = false)
                             Menu(sortMenu, { sortMenu = false }) {
                                 ProjectSort.entries.forEach { s ->
                                     MenuItem(s.label, if (s == sort) Icons.Rounded.Check else null) { sort = s; store.prefs.projectSort = s; sortMenu = false }
@@ -102,53 +112,32 @@ fun ProjectsScreen(store: SettingsStore, onOpen: (String) -> Unit, onSettings: (
                             }
                         }
                     }
-                    RoundButton(Icons.Rounded.Settings, "Settings", onSettings)
                 }
-            }
-
-            val list = cards
-            when {
-                list == null -> Spacer(Modifier.weight(1f))
-                list.none { it.id != binned?.id } -> EmptyProjects(Modifier.weight(1f).fillMaxWidth().padding(bottom = bottomPadding), onNew = newProject)
-                shown.isEmpty() -> Text(
-                    "Nothing called \u201C$query\u201D.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = EdityColors.Muted,
-                    modifier = Modifier.padding(EditySpace.edge),
-                )
-                else -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(104.dp),
-                    contentPadding = PaddingValues(start = EditySpace.edge, end = EditySpace.edge, top = 4.dp, bottom = bottomPadding + 88.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    items(shown, key = { it.id }) { card ->
-                        ProjectTile(
-                            card = card,
-                            modifier = Modifier.animateItem(placementSpec = Motion.smooth()),
-                            onOpen = { onOpen(card.id) },
-                            onRename = { name -> scope.launch { withContext(Dispatchers.IO) { projects.rename(card.id, name) }; reload++ } },
-                            onDuplicate = { scope.launch { withContext(Dispatchers.IO) { projects.duplicate(card.id) }; reload++ } },
-                            onDelete = { emptyBin(); binned = card },
-                        )
-                    }
+                if (shown.isEmpty()) item(key = "nothing", span = { wide }) {
+                    Text(
+                        "Nothing called \u201C$query\u201D.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = EdityColors.Muted,
+                        modifier = Modifier.padding(horizontal = EditySpace.edge),
+                    )
+                }
+                itemsIndexed(shown, key = { _, c -> c.id }) { i, card ->
+                    ProjectTile(
+                        card = card,
+                        modifier = Modifier.animateItem(placementSpec = Motion.smooth())
+                            .padding(start = if (i % 2 == 0) EditySpace.edge else 7.dp, end = if (i % 2 == 0) 7.dp else EditySpace.edge),
+                        onOpen = { onOpen(card.id) },
+                        onRename = { name -> scope.launch { withContext(Dispatchers.IO) { projects.rename(card.id, name) }; reload++ } },
+                        onDuplicate = { scope.launch { withContext(Dispatchers.IO) { projects.duplicate(card.id) }; reload++ } },
+                        onDelete = { emptyBin(); binned = card },
+                    )
                 }
             }
         }
+        // Covers under the clock would make it unreadable.
+        val scrolled by remember { derivedStateOf { grid.firstVisibleItemIndex > 0 } }
+        if (scrolled) Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(EdityColors.Navy.copy(alpha = 0.92f)))
 
-        if (!cards.isNullOrEmpty() && binned == null) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = EditySpace.edge, bottom = bottomPadding + 8.dp)
-                    .press(enabled = !creating, scale = 0.92f, onClick = newProject)
-                    .size(60.dp)
-                    .clip(CircleShape)
-                    .background(EdityColors.Golden),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Add, contentDescription = "New project", tint = EdityColors.Navy, modifier = Modifier.size(30.dp)) }
-        }
         AnimatedVisibility(
             binned != null,
             enter = slideInVertically(Motion.smooth()) { it } + fadeIn(),
@@ -163,9 +152,26 @@ fun ProjectsScreen(store: SettingsStore, onOpen: (String) -> Unit, onSettings: (
                 TextAction("Undo", { binned = null })
             }
         }
-        if (creating) Working("Lining up your clips…")
     }
-    error?.let { msg -> Notice(msg) { error = null } }
+}
+
+/** The top of the home screen: dawn, Edi just over the dune, and the one thing to do. */
+@Composable
+private fun Morning(onSettings: () -> Unit, onNewEdit: () -> Unit) {
+    Column {
+        Dawn(
+            Modifier.fillMaxWidth().height(344.dp),
+            behind = { Edi(Modifier.align(Alignment.BottomEnd).offset(x = (-44).dp, y = (-34).dp), size = 132.dp) },
+        ) {
+            Text(
+                "what are we\nmaking today?",
+                style = MaterialTheme.typography.displaySmall,
+                modifier = Modifier.statusBarsPadding().padding(start = EditySpace.edge, top = 52.dp),
+            )
+            RoundButton(Icons.Rounded.Settings, "Settings", onSettings, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 8.dp, top = 4.dp), filled = false)
+        }
+        GoldenButton("Edit a new video", onNewEdit, Modifier.padding(horizontal = EditySpace.edge).offset(y = (-12).dp))
+    }
 }
 
 /** Covers the screen for the few seconds something is being set up. */
@@ -227,19 +233,6 @@ private fun SearchBar(query: String, onChange: (String) -> Unit, onClose: () -> 
 }
 
 @Composable
-private fun EmptyProjects(modifier: Modifier, onNew: () -> Unit) {
-    Column(modifier.padding(horizontal = 40.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Edi(size = 120.dp)
-        Spacer(Modifier.height(20.dp))
-        Text("Your edits live here", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(8.dp))
-        Text("Pick some clips to edit by hand, or let me do it in AI editing.", style = MaterialTheme.typography.bodyLarge, color = EdityColors.Muted, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(24.dp))
-        GoldenButton("Pick clips", onNew)
-    }
-}
-
-@Composable
 private fun ProjectTile(
     card: ProjectCard,
     onOpen: () -> Unit,
@@ -288,7 +281,7 @@ internal fun NameDialog(title: String, current: String, onClose: () -> Unit, lim
     AlertDialog(
         onDismissRequest = onClose,
         containerColor = EdityColors.Sheet,
-        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
+        title = { Text(title.lowercase(), style = MaterialTheme.typography.titleLarge) },
         text = { Field(text, { text = it.take(limit) }) },
         confirmButton = { TextAction("Save", { onSave(text) }) },
         dismissButton = { TextAction("Cancel", onClose, color = EdityColors.Muted) },

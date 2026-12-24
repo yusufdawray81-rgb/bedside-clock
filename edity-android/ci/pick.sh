@@ -8,9 +8,9 @@ adb shell content call --uri content://media --method scan_volume --arg external
 seen() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -oE '(text|content-desc)="[^"]+"' | cut -d'"' -f2 | tr '\n' '|' | cut -c1-600; echo; }
 choose() { sleep 3; shot "$1-a" 1; echo "PICK $1 gallery: $(seen)"; tap "${2:-talking.mp4}"; sleep 2; tap 'Use th'; }
 home() { adb shell am force-stop com.dawray.edity.app; adb shell am start -W -n com.dawray.edity.app/com.dawray.edity.MainActivity > /dev/null; sleep 4; }
-home; tap "(New project|Pick clips)"; choose pick-1-project; shot pick-1-project-b 8; echo "PICK 1 after: $(seen)"
-tap "Add clips"; choose pick-2-add; shot pick-2-add-b 4; echo "PICK 2 after: $(seen)"
-home; tap "Normal editing"; sleep 2; tap "New edit"; choose pick-3-normal; shot pick-3-normal-b 8; echo "PICK 3 after: $(seen)"
+home; tap "Edit a new video"; choose pick-1-home; shot pick-1-home-b 5; echo "PICK 1 after: $(seen)"
+home; tap "Normal editing"; sleep 2; tap "New edit"; choose pick-2-normal; shot pick-2-normal-b 8; echo "PICK 2 after: $(seen)"
+tap "Add clips"; choose pick-3-add; shot pick-3-add-b 4; echo "PICK 3 after: $(seen)"
 home; tap "AI editing"; sleep 2; tap "Edit my clips"; choose pick-4-ai; shot pick-4-ai-b 3; tap "Edit it"; sleep 6; shot pick-4-ai-c 4; echo "PICK 4 after: $(seen)"
 # A second video while the first edit is still going: it has to say so, not drop the clips.
 adb shell input keyevent BACK; sleep 3; tap "AI editing"; sleep 2; tap "Edit my clips"; shot pick-4-ai-d 3; echo "PICK 4 second: $(seen)"

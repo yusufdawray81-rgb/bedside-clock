@@ -1,6 +1,5 @@
 package com.dawray.edity.ui.components
 
-import android.os.Build
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -9,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -52,24 +50,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.platform.LocalView
@@ -130,42 +117,6 @@ fun rememberTick(): () -> Unit {
     return remember(view) { { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) } }
 }
 
-// ---------------------------------------------------------------- glass
-
-/** What's on screen under a glass bar, so the bar can blur it. */
-class Backdrop internal constructor(internal val layer: GraphicsLayer)
-
-@Composable
-fun rememberBackdrop(): Backdrop {
-    val layer = rememberGraphicsLayer()
-    return remember(layer) { Backdrop(layer) }
-}
-
-/** Marks the content that passes under the glass. */
-fun Modifier.backdrop(b: Backdrop): Modifier = drawWithContent {
-    b.layer.record { this@drawWithContent.drawContent() }
-    drawLayer(b.layer)
-}
-
-/** Dark glass: the screen behind it, blurred, with a thin bright edge. Older phones get a near-solid dark bar. */
-fun Modifier.glass(b: Backdrop, shape: Shape): Modifier = composed {
-    val blurred = rememberGraphicsLayer()
-    val at = remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }
-    val clear = Build.VERSION.SDK_INT >= 31
-    onGloballyPositioned { at.value = it.positionInRoot() }
-        .clip(shape)
-        .drawBehind {
-            if (clear) {
-                val r = 28.dp.toPx()
-                blurred.renderEffect = BlurEffect(r, r, TileMode.Clamp)
-                blurred.record { translate(-at.value.x, -at.value.y) { drawLayer(b.layer) } }
-                drawLayer(blurred)
-            }
-            drawRect(EdityColors.Surface.copy(alpha = if (clear) 0.72f else 0.97f))
-        }
-        .border(0.75.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.05f))), shape)
-}
-
 // ---------------------------------------------------------------- page furniture
 
 /** The big title at the top of a tab, with its buttons on the right. */
@@ -175,7 +126,7 @@ fun LargeTitle(text: String, modifier: Modifier = Modifier, actions: @Composable
         modifier.fillMaxWidth().padding(start = EditySpace.edge, end = EditySpace.m, top = 16.dp, bottom = 12.dp).heightIn(min = EditySpace.touch),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f).semantics { heading() })
+        Text(text.lowercase(), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f).semantics { heading() })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), content = actions)
     }
 }
@@ -196,7 +147,7 @@ fun RoundButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier:
 /** A small heading over a group. */
 @Composable
 fun GroupTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = MaterialTheme.typography.titleLarge, modifier = modifier.padding(top = 28.dp, bottom = 10.dp).semantics { heading() })
+    Text(text.lowercase(), style = MaterialTheme.typography.titleLarge, modifier = modifier.padding(top = 28.dp, bottom = 10.dp).semantics { heading() })
 }
 
 /** Quiet words under a group. */
@@ -243,7 +194,7 @@ fun GroupRow(
     ) {
         if (icon != null) {
             Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(EdityColors.SurfaceHigh), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = EdityColors.Golden, modifier = Modifier.size(20.dp))
+                Icon(icon, contentDescription = null, tint = EdityColors.Cream, modifier = Modifier.size(20.dp))
             }
             Spacer(Modifier.width(14.dp))
         }
@@ -349,7 +300,7 @@ fun EditySheet(
 @Composable
 fun SheetTitle(title: String, note: String? = null, onDone: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(bottom = if (note == null) 14.dp else 4.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
+        Text(title.lowercase(), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
         if (onDone != null) TextAction("Done", onDone)
     }
     if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = EdityColors.Muted, modifier = Modifier.padding(bottom = 14.dp))

@@ -11,6 +11,7 @@ Source of the font files: Google Fonts (fonts.google.com).
 - Bebas Neue (bebas_neue.ttf): Copyright 2019 The Bebas Neue Project Authors (https://github.com/dharmatype/Bebas-Neue) Licence: SIL Open Font License 1.1.
 - Bungee (bungee.ttf): Copyright 2023 The Bungee Project Authors (https://github.com/djrrb/Bungee) Licence: SIL Open Font License 1.1.
 - Caveat (caveat.ttf): Copyright 2014 The Caveat Project Authors (https://github.com/googlefonts/caveat) Licence: SIL Open Font License 1.1.
+- Instrument Serif (instrument_serif.ttf): Copyright 2022 The Instrument Serif Project Authors (https://github.com/Instrument/instrument-serif) Licence: SIL Open Font License 1.1.
 - Inter, all weights (inter.ttf): Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) Licence: SIL Open Font License 1.1.
 - Lilita One (lilita_one.ttf): Copyright (c) 2011 Juan Montoreano (juan@remolacha.biz), with Reserved Font Names "Lilita One" Licence: SIL Open Font License 1.1.
 - Luckiest Guy (luckiest_guy.ttf): Copyright (c) 2010 by Brian J. Bonislawsky DBA Astigmatic (AOETI). All rights reserved. Available under the Apache 2.0 licence.
