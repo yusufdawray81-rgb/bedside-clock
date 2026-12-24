@@ -127,7 +127,7 @@ import com.dawray.edity.edit.Projects
 import com.dawray.edity.edit.PhotoOps
 import com.dawray.edity.edit.TimelineOps
 import com.dawray.edity.edit.TitleOps
-import com.dawray.edity.edit.segmentItem
+import com.dawray.edity.edit.previewSource
 import com.dawray.edity.look.Zooms
 import com.dawray.edity.plan.AudioClip
 import com.dawray.edity.plan.Source
@@ -211,7 +211,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
     // Rebuild the clip list when the cut changes, staying at the same moment.
     LaunchedEffect(committed.segments, committed.sources) {
         val pos = TimelineOps.positionAt(committed, state.time)
-        player.setMediaItems(committed.segments.indices.map { segmentItem(committed, it) }, pos.index, (TimelineOps.sourceTime(committed, pos) * 1000).toLong())
+        player.setMediaSources(committed.segments.indices.map { previewSource(context, committed, it, state.dir) }, pos.index, (TimelineOps.sourceTime(committed, pos) * 1000).toLong())
         player.prepare()
     }
     // Leaving the app stops the video, and coming back draws the paused picture again.
@@ -229,6 +229,13 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
         liveGrade.matrix = ColorGrade.columnMajor(state.plan.grade)
         // Paused: show the new colour on the current frame.
         if (!player.isPlaying) player.seekTo(player.currentMediaItemIndex, player.currentPosition)
+    }
+    // The preview is as loud as the finished video, so what you check is what you post.
+    DisposableEffect(player, committed.audio?.gainDb) {
+        val boost = committed.audio?.gainDb?.takeIf { it > 0.5 }?.let { db ->
+            runCatching { android.media.audiofx.LoudnessEnhancer(player.audioSessionId).apply { setTargetGain((db * 100).toInt().coerceAtMost(2_400)); enabled = true } }.getOrNull()
+        }
+        onDispose { boost?.release() }
     }
     LaunchedEffect(committed.videoVolume) { player.volume = committed.videoVolume.toFloat().coerceIn(0f, 1f) }
     LaunchedEffect(state.bed) {
@@ -401,7 +408,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
     }
 
     fun cleanSound() {
-        state.runJob("Listening to your sound…", ::say, { _ -> tools.cleanSound(state.committed) }) {
+        state.runJob("Taking the noise out…", ::say, { _ -> tools.cleanSound(state.committed, state.dir) }) {
             state.edi("Voice cleaned and levelled.")
         }
     }

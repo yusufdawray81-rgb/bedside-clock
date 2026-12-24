@@ -88,6 +88,71 @@ class CaptionOverlay(context: Context, plan: EditPlan, dir: File?, private val w
 fun captionEffect(context: Context, plan: EditPlan, dir: File?, width: Int, height: Int) =
     OverlayEffect(ImmutableList.of<TextureOverlay>(CaptionOverlay(context, plan, dir, width, height)))
 
+/**
+ * Plays the cleaned recording in [file] (mono, 16-bit, [rate]) in place of the
+ * clip's own sound, starting at [start] seconds. The clip still sets the pace,
+ * so sound and picture can't drift apart.
+ */
+@OptIn(UnstableApi::class)
+class CleanVoiceProcessor(private val file: File, private val rate: Int, private val start: Double) : BaseAudioProcessor() {
+    private var input: java.io.RandomAccessFile? = null
+    private val block = ShortArray(8192)
+    private var blockAt = -1L
+    private var blockSize = 0
+    private var frame = 0L
+
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
+            throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+        }
+        return inputAudioFormat
+    }
+
+    override fun onFlush() { frame = 0 }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val size = inputBuffer.remaining()
+        if (size == 0) return
+        val out = replaceOutputBuffer(size).order(ByteOrder.nativeOrder())
+        val ch = inputAudioFormat.channelCount
+        val float = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+        repeat(size / inputAudioFormat.bytesPerFrame) {
+            val at = (start + frame / inputAudioFormat.sampleRate.toDouble()) * rate
+            val i = at.toLong()
+            val f = at - i
+            val v = sample(i) * (1 - f) + sample(i + 1) * f
+            repeat(ch) { if (float) out.putFloat((v / 32768).toFloat()) else out.putShort(v.toInt().toShort()) }
+            frame++
+        }
+        inputBuffer.position(inputBuffer.limit())
+        out.flip()
+    }
+
+    private fun sample(i: Long): Double {
+        if (i < 0) return 0.0
+        if (blockAt < 0 || i < blockAt || i >= blockAt + block.size) {
+            val from = i
+            val f = input ?: java.io.RandomAccessFile(file, "r").also { input = it }
+            val bytes = ByteArray(block.size * 2)
+            f.seek(com.dawray.edity.audio.WavHeader.BYTES + from * 2)
+            var n = 0
+            while (n < bytes.size) { val r = f.read(bytes, n, bytes.size - n); if (r < 0) break; n += r }
+            ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(block)
+            blockAt = from
+            blockSize = n / 2
+        }
+        val k = (i - blockAt).toInt()
+        return if (k < blockSize) block[k].toDouble() else 0.0
+    }
+
+    override fun onReset() {
+        input?.close()
+        input = null
+        blockAt = -1
+        frame = 0
+    }
+}
+
 /** Noise reduction, -14 LUFS gain and a limiter, on 16-bit or float PCM. */
 @OptIn(UnstableApi::class)
 class CleanupAudioProcessor(private val fx: AudioFx) : BaseAudioProcessor() {

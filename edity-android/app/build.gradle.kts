@@ -93,6 +93,9 @@ dependencies {
     // Runs Edi's brain (an open language model) on the phone.
     implementation("com.google.mediapipe:tasks-genai:0.10.24")
 
+    // Takes background noise out from behind a voice, on the phone (DeepFilterNet 3, Apache 2.0, model bundled).
+    implementation("io.github.kaleyravideo:android-deepfilternet:0.0.8")
+
     val media3 = "1.5.1"
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-ui:$media3")
