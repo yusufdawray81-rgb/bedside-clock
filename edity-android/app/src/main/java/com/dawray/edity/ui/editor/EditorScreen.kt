@@ -6,7 +6,6 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Canvas
@@ -481,8 +480,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
         }) { state.edi("Background gone.") }
     }
 
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val photoPicker = com.dawray.edity.ui.components.rememberPhotoPicker { uri ->
         scope.launch {
             val imported = withContext(Dispatchers.IO) { runCatching { tools.importPhoto(state.dir, uri) }.getOrNull() }
             if (imported == null) { say("I couldn't open that photo."); return@launch }
@@ -538,7 +536,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
 
     fun pickPhoto(cutout: Boolean) {
         cutoutNext = cutout
-        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        photoPicker()
     }
 
     BackHandler(enabled = fullscreen) { fullscreen = false }

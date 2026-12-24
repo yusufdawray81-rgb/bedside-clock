@@ -26,7 +26,7 @@ Your videos, voice, transcripts, style and projects never leave the phone. Trans
 - `allowBackup="false"`: your projects and key aren't copied into cloud backups.
 - `usesCleartextTraffic="false"`: every connection is HTTPS.
 - Only the main screen is exported. Other apps can hand it videos through the normal Share menu (you pick Edity and then choose what to do); nothing else can call into Edity.
-- Permissions: Internet (downloads above), network state (to warn before a big download on mobile data), microphone (only when you record a voice-over, asked the first time), storage on Android 9 and older (saving exports).
+- Permissions: Internet (downloads above), network state (to warn before a big download on mobile data), videos and photos (Edity's own gallery, asked the first time you pick; read on the phone, never sent anywhere), microphone (only when you record a voice-over, asked the first time), storage on Android 9 and older (saving exports).
 
 ## Not crashing
 

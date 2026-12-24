@@ -5,6 +5,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Only to warn before the big model download if you're not on Wi-Fi. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Edity's own gallery, for picking videos and photos. Asked for the first time you pick. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
     <!-- Voice tool: recording a voice-over. Asked for the first time you record. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Edits and exports carry on, with a progress notification, while you use other apps. -->

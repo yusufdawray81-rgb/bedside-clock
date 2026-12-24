@@ -167,3 +167,5 @@ The owner asked to study Cobble (cobble.video, an iPhone AI editor) and bring ov
 - **Edits and exports carry on in the background** (`edit/KeepGoing.kt`, a foreground service with a progress notification).
 - **Speed.** Each clip has a speed (0.5x to 3x in the sheet) and the voice keeps its pitch. Everything placed on the clip stays on its moment (`TimelineOps.speed`). Sped-up clips are capped at 60 frames a second. Speed ramps inside a clip are still not done, and speeds are not learned from references.
 - "Remove pauses" now moves text, photos, zooms and the title with the footage.
+
+- **Edity has its own gallery.** On the owner's Honor (MagicOS 10) Android's photo picker never showed, so adding videos did nothing. `data/Gallery.kt` and `ui/components/GalleryPicker.kt` read the phone's own list instead. It needs the "Photos and videos" permission; with "Allow all" the original is used in place, otherwise it's copied. "Files" stays as a way round, and so does Share.
