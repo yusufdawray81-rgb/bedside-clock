@@ -5,7 +5,7 @@ adb push "$FIXTURES/hdr.mp4" /sdcard/Movies/hdr.mp4 > /dev/null; sleep 2
 adb push "$FIXTURES/raw.mp4" /sdcard/Movies/talking.mp4 > /dev/null
 adb shell touch /sdcard/Movies/talking.mp4
 adb shell content call --uri content://media --method scan_volume --arg external_primary > /dev/null; sleep 5
-seen() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -oE '(text|content-desc)="[^"]+"' | cut -d'"' -f2 | tr '\n' '|' | cut -c1-600; echo; }
+seen() { adb shell rm -f /sdcard/ui.xml; adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -oE '(text|content-desc)="[^"]+"' | cut -d'"' -f2 | tr '\n' '|' | cut -c1-600; echo; }
 choose() { sleep 3; shot "$1-a" 1; echo "PICK $1 gallery: $(seen)"; tap "${2:-talking.mp4}"; sleep 2; tap 'Use th'; }
 home() { adb shell am force-stop com.dawray.edity.app; adb shell am start -W -n com.dawray.edity.app/com.dawray.edity.MainActivity > /dev/null; sleep 4; }
 home; tap "Edit a new video"; choose pick-1-home; shot pick-1-home-b 5; echo "PICK 1 after: $(seen)"
@@ -27,7 +27,10 @@ if grep -q "Fatal signal" "$out/hdr.txt"; then echo "BEFORE THE CRASH"; grep -m1
 adb shell settings put global always_finish_activities 1
 home; tap "AI editing"; sleep 2; tap "Edit my clips"; choose pick-5-killed; shot pick-5-killed-b 5; echo "PICK 5 after: $(seen)"
 adb shell settings put global always_finish_activities 0
-adb shell pm clear com.dawray.edity.app > /dev/null; home
+# Android 14 can lose a start that comes right behind a wipe: the opening picture shows, but no app is started. So wait first.
+adb shell pm clear com.dawray.edity.app > /dev/null; sleep 8; home
+fresh=$(seen); echo "PICK 6 fresh: $fresh"
+echo "$fresh" | grep -q "Start editing" || { echo "A FRESH INSTALL DIDN'T OPEN, process: $(adb shell pidof com.dawray.edity.app)"; exit 1; }
 # A fresh install: say no first, then allow it.
 tap "Add videos"; sleep 2; shot pick-6-ask 1; tap "Show my videos"; sleep 3; shot pick-6-dialog 1; echo "PICK 6 asks: $(seen)"
 tap "Don.t allow"; sleep 2; shot pick-6-no 1; echo "PICK 6 said no: $(seen)"
