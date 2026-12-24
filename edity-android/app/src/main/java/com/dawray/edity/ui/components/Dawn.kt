@@ -7,10 +7,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.dp
 import com.dawray.edity.ui.theme.EdityColors
+import kotlin.math.roundToInt
 
 /**
  * First light: the sky before sunrise over two dunes, the nearer one the same
@@ -23,7 +27,7 @@ fun Dawn(modifier: Modifier = Modifier, behind: @Composable BoxScope.() -> Unit 
         modifier.clipToBounds().drawWithCache {
             val sky = sky()
             val dune = farDune()
-            onDrawBehind { drawRect(sky); drawPath(dune, EdityColors.FarDune) }
+            onDrawBehind { sky(sky); drawPath(dune, EdityColors.FarDune) }
         },
     ) {
         behind()
@@ -41,10 +45,23 @@ fun Dawn(modifier: Modifier = Modifier, behind: @Composable BoxScope.() -> Unit 
 fun Modifier.dawnSky(): Modifier = drawWithCache {
     val sky = sky()
     val fade = Brush.verticalGradient(listOf(EdityColors.Navy.copy(alpha = 0f), EdityColors.Navy), startY = size.height * 0.72f, endY = size.height)
-    onDrawBehind { drawRect(sky); drawRect(fade) }
+    onDrawBehind { sky(sky); drawRect(fade) }
 }
 
-private fun sky() = Brush.verticalGradient(*EdityColors.Dawn.toTypedArray())
+/** A strip of sky between two colours, on whole pixels so no seam shows. */
+private class Strip(val top: Float, val height: Float, val brush: Brush)
+
+/**
+ * The sky as strips of two colours each. One gradient with all five colours
+ * looks the same, but crashes the Android emulator's software graphics.
+ */
+private fun CacheDrawScope.sky(): List<Strip> = EdityColors.Dawn.zipWithNext { (from, above), (to, below) ->
+    val top = (size.height * from).roundToInt().toFloat()
+    val bottom = (size.height * to).roundToInt().toFloat()
+    Strip(top, bottom - top, Brush.verticalGradient(listOf(above, below), startY = top, endY = bottom))
+}
+
+private fun DrawScope.sky(strips: List<Strip>) = strips.forEach { drawRect(it.brush, Offset(0f, it.top), Size(size.width, it.height)) }
 
 private fun CacheDrawScope.farDune() = dune(0.52f, 0.18f, 0.45f, 0.33f)
 

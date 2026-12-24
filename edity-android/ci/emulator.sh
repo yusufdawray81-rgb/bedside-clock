@@ -7,8 +7,7 @@ export ANDROID_AVD_HOME="$HOME/avd"; mkdir -p "$ANDROID_AVD_HOME"
 image="system-images;android-${API:-34};google_apis;x86_64"
 yes | sdkmanager "$image" emulator platform-tools > /dev/null
 echo no | avdmanager create avd -n edity -k "$image" -d pixel_6 --force
-ulimit -c unlimited; sudo sysctl -w kernel.core_pattern=/tmp/core.%e.%p
-emulator -avd edity -no-window -no-audio -no-boot-anim -no-snapshot -gpu ${GPU:-swiftshader_indirect} -memory 6144 -cores 4 > "$out/emulator.log" 2>&1 &
+emulator -avd edity -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 6144 -cores 4 > "$out/emulator.log" 2>&1 &
 emulator=$!
 sleep 15; cat "$out/emulator.log"
 timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { cat "$out/emulator.log"; exit 1; }
@@ -24,10 +23,8 @@ adb pull /sdcard/Android/data/com.dawray.edity.app/files "$out/" || true
 
 # From here on nothing may hang, and when the virtual phone itself dies the log says so at once.
 adb() { timeout 90 "$(type -P adb)" "$@"; }
-set -x
 # The app itself: open it, look at each tab, then open the edit that was just made.
-alive() { kill -0 "$emulator" 2> /dev/null || { echo "THE VIRTUAL PHONE DIED before $1"; tail -20 "$out/emulator.log"; dump; exit 1; }; }
-dump() { sleep 20; ls -la /tmp/core.*; sudo apt-get install -yq gdb > /dev/null 2>&1; c=$(ls -S /tmp/core.* | head -1); q=$(ls $ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64-headless); timeout 300 gdb -batch -ex bt -ex "info registers rip" -ex "x/6i \$rip" "$q" "$c" 2>&1 | grep -v "^\[New\|warning" | tail -60 | cut -c1-250; }
+alive() { kill -0 "$emulator" 2> /dev/null || { echo "THE VIRTUAL PHONE DIED before $1"; tail -20 "$out/emulator.log"; exit 1; }; }
 shot() { sleep "$2"; alive "$1"; adb exec-out screencap -p > "$out/$1.png"; }
 adb shell am start -W -n com.dawray.edity.app/com.dawray.edity.MainActivity
 shot app-1-first 8

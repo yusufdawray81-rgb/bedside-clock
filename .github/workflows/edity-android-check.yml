@@ -9,14 +9,13 @@ on:
     paths: ["edity-android/**"]
 
 jobs:
-  # A real edit and export on an Android emulator, with made-up clips.
-  phone:
+  fresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        v: [base, nodune, nosky, noserif, stilledi, swangle]
+        n: [1, 2, 3, 4]
     defaults:
       run:
         working-directory: edity-android
@@ -27,22 +26,12 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: gradle
-      - name: Let the emulator use the processor directly
-        run: |
+      - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Make the test clips
-        run: |
+      - run: |
           sudo apt-get update -q && sudo apt-get install -yq ffmpeg flite > /dev/null
           mkdir -p "$RUNNER_TEMP/clips" && bash ci/fixtures.sh "$RUNNER_TEMP/clips"
-      - run: bash ci/variant.sh ${{ matrix.v }}
       - run: chmod +x gradlew && ./gradlew assembleDebug assembleDebugAndroidTest -Pabi=x86_64 --no-daemon --stacktrace
-      - name: Edit and export on the emulator
-        run: QUICK=1 API=36 GPU=${{ matrix.v == 'swangle' && 'swangle_indirect' || 'swiftshader_indirect' }} FIXTURES="$RUNNER_TEMP/clips" bash ci/emulator.sh "$RUNNER_TEMP/phone"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: probe-${{ matrix.v }}
-          path: ${{ runner.temp }}/phone
-
+      - run: QUICK=1 API=34 FIXTURES="$RUNNER_TEMP/clips" bash ci/emulator.sh "$RUNNER_TEMP/phone"

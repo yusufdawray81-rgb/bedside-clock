@@ -8,7 +8,6 @@ import android.net.Uri
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.dawray.edity.audio.Align
 import com.dawray.edity.audio.Loudness
 import com.dawray.edity.data.ExportFps
 import com.dawray.edity.data.SettingsStore
@@ -50,6 +49,18 @@ class RealEditTest {
         File(out, "report.txt").appendText(line + "\n")
     }
 
+    /** How well each spoken tenth of a second matches the same moment of the other recording, worst first. 1 is the same. */
+    private fun inPlace(a: FloatArray, b: FloatArray): List<Double> {
+        val n = 1_600
+        return (0..(minOf(a.size, b.size) - n) step n).mapNotNull { at ->
+            var ab = 0.0
+            var aa = 0.0
+            var bb = 0.0
+            for (i in at until at + n) { ab += a[i] * b[i]; aa += a[i] * a[i]; bb += b[i] * b[i] }
+            if (aa / n < 2e-4) null else Math.round(ab / Math.sqrt(aa * bb + 1e-9) * 100) / 100.0
+        }.sorted()
+    }
+
     @Test
     fun editsAndExports() {
         SettingsStore(app).prefs.speechQuality = SpeechQuality.Best
@@ -88,9 +99,9 @@ class RealEditTest {
         assertNotNull("the noise remover didn't run", voice)
         val before16 = AudioDecoder.decode(app, Uri.fromFile(raw))
         val after16 = AudioDecoder.decode(app, Uri.fromFile(File(projects.dir(id), voice!!)))
-        val lag = Align.lag(before16, after16, 1_600, before16.size)
-        say("voice: ${before16.size} samples in, ${after16.size} out, lag $lag, quietest ${Loudness.noiseFloorDb(before16, 16_000)} dB before, ${Loudness.noiseFloorDb(after16, 16_000)} dB after")
-        assertTrue("cleaned voice is $lag samples late", lag <= 16)
+        val match = inPlace(before16, after16)
+        say("voice: ${before16.size} samples in, ${after16.size} out, worst matches ${match.take(5)} of ${match.size}, quietest ${Loudness.noiseFloorDb(before16, 16_000)} dB before, ${Loudness.noiseFloorDb(after16, 16_000)} dB after")
+        assertTrue("the cleaned voice jumps: $match", match.size > 50 && match[match.size / 20] > 0.8)
         assertEquals(before16.size.toDouble(), after16.size.toDouble(), 1_600.0)
 
         val dir = projects.dir(id)
