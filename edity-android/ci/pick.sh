@@ -21,7 +21,7 @@ for n in 1 2 3 4 5 6; do
   adb shell pidof com.dawray.edity.app > /dev/null || { echo "PICK HDR closed Edity before try $n"; break; }
   home; tap "Normal editing"; sleep 2; tap "New edit"; choose pick-hdr-$n "hdr.mp4"; rm -f "$out/pick-hdr-$n-a.png"; sleep 6
 done
-adb logcat -d > "$out/hdr.txt"
+adb logcat -d > "$out/hdr.txt"; grep -m6 "SharedDisplay" "$out/hdr.txt" | cut -c1-200
 if grep -q "Fatal signal" "$out/hdr.txt"; then echo "BEFORE THE CRASH"; grep -m1 -B 1500 "Fatal signal" "$out/hdr.txt" | grep -vE "MediaProvider|chatty|ActivityTaskManager|WindowManager|uiautomator|Finsky|GoogleApi" | tail -170 | cut -c1-230; fi
 # The phone closes Edity whenever it's out of sight, as phones short of memory do.
 adb shell settings put global always_finish_activities 1

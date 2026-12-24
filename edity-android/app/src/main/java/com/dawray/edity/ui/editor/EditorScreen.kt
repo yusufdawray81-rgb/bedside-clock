@@ -179,6 +179,7 @@ fun EditorScreen(projectId: String, onClose: () -> Unit, clipsMade: Int = 0) {
 
     // ---- Players: the clips, and the sound mix next to them ----
     val player = remember(projectId) {
+        com.dawray.edity.render.SharedDisplay.install()
         ExoPlayer.Builder(context).build().apply {
             addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
