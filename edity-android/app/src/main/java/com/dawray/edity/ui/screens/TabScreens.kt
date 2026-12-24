@@ -53,7 +53,7 @@ fun AiEditingScreen(
     var pendingClips by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<List<String>?>(null) }
     var pendingLong by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val pick = rememberVideoPicker { uris -> if (uris.isNotEmpty()) pendingClips = uris.map { it.toString() } }
-    val pickLong = rememberVideoPicker { uris -> uris.firstOrNull()?.let { pendingLong = it.toString() } }
+    val pickLong = rememberVideoPicker(single = true) { uris -> uris.firstOrNull()?.let { pendingLong = it.toString() } }
     pendingClips?.let { clips ->
         QuickQuestions(clips.size, onCancel = { pendingClips = null }) { answers ->
             pendingClips = null

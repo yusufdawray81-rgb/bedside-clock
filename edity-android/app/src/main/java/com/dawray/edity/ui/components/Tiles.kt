@@ -4,7 +4,6 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -42,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,12 +104,11 @@ fun Cover(file: File?, modifier: Modifier = Modifier) {
 }
 
 /**
- * Opens the gallery for videos, keeps access to them for later and makes sure they open.
- * [onPicked] gets the ones that do. If some don't, it says so and offers the phone's files instead,
- * which also opens by itself on a phone whose gallery picker won't start.
+ * Opens Edity's own gallery for videos, keeps access to them for later and makes sure they open.
+ * [onPicked] gets the ones that do. If some don't, it says so and offers the phone's files instead.
  */
 @Composable
-fun rememberVideoPicker(onPicked: (List<Uri>) -> Unit): () -> Unit {
+fun rememberVideoPicker(single: Boolean = false, onPicked: (List<Uri>) -> Unit): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val picked by androidx.compose.runtime.rememberUpdatedState(onPicked)
@@ -127,11 +126,12 @@ fun rememberVideoPicker(onPicked: (List<Uri>) -> Unit): () -> Unit {
         }
     }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { check(it) }
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { check(it) }
+    var gallery by rememberSaveable { mutableStateOf(false) }
     val fromFiles = {
         runCatching { files.launch(arrayOf("video/*")) }.onFailure { problem = "Your phone wouldn't open its files. Share the video to Edity from your gallery instead." }
         Unit
     }
+    if (gallery) GalleryPicker(photos = false, single = single, onFiles = { gallery = false; fromFiles() }, onClose = { gallery = false }) { gallery = false; check(it) }
     // A quick check needs no words; a big video being copied does.
     var slow by remember { mutableStateOf(false) }
     LaunchedEffect(opening) {
@@ -150,10 +150,17 @@ fun rememberVideoPicker(onPicked: (List<Uri>) -> Unit): () -> Unit {
             dismissButton = { TextAction("Not now", { problem = null }, color = EdityColors.Muted) },
         )
     }
-    return {
-        runCatching { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }.onFailure { fromFiles() }
-        Unit
-    }
+    return { gallery = true }
+}
+
+/** One photo from the phone, from Edity's own gallery or the phone's files. */
+@Composable
+fun rememberPhotoPicker(onPicked: (Uri) -> Unit): () -> Unit {
+    val picked by androidx.compose.runtime.rememberUpdatedState(onPicked)
+    var open by rememberSaveable { mutableStateOf(false) }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(picked) }
+    if (open) GalleryPicker(photos = true, single = true, onFiles = { open = false; runCatching { files.launch(arrayOf("image/*")) } }, onClose = { open = false }) { open = false; picked(it.first()) }
+    return { open = true }
 }
 
 /**

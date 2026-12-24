@@ -19,7 +19,7 @@ class Imports(private val context: Context) {
     fun bring(uris: List<Uri>, onProgress: (done: Int) -> Unit = {}): List<String> = uris.mapIndexed { i, uri ->
         onProgress(i)
         when {
-            uri.scheme == "file" -> uri.toString()
+            uri.scheme == "file" || Gallery.lasts(context, uri) -> uri.toString()
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); true }.getOrDefault(false) -> uri.toString()
             else -> runCatching { copy(uri, i) }.getOrNull() ?: uri.toString()
         }
