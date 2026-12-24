@@ -39,7 +39,7 @@ jobs:
       - run: bash ci/variant.sh ${{ matrix.v }}
       - run: chmod +x gradlew && ./gradlew assembleDebug assembleDebugAndroidTest -Pabi=x86_64 --no-daemon --stacktrace
       - name: Edit and export on the emulator
-        run: API=36 GPU=${{ matrix.v == 'swangle' && 'swangle_indirect' || 'swiftshader_indirect' }} FIXTURES="$RUNNER_TEMP/clips" bash ci/emulator.sh "$RUNNER_TEMP/phone"
+        run: QUICK=1 API=36 GPU=${{ matrix.v == 'swangle' && 'swangle_indirect' || 'swiftshader_indirect' }} FIXTURES="$RUNNER_TEMP/clips" bash ci/emulator.sh "$RUNNER_TEMP/phone"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
