@@ -35,11 +35,13 @@ for m in re.finditer(r"<node[^>]*>", sys.stdin.read()):
         print((a[0]+a[2])//2,(a[1]+a[3])//2); break' "$1")
   [ -n "${x:-}" ] && adb shell input tap "$x" "$y"
 }
+# The app closing by itself, in Kotlin or in native code. Prints why.
+crashed() { adb logcat -b crash -d > "$out/crash.txt"; grep -E "com.dawray|awray.edity" "$out/crash.txt" > /dev/null || return 1; echo "CRASHED"; head -c 9000 "$out/crash.txt"; }
 tap "Start editing"; shot app-2-home 4
 if [ -n "${QUICK:-}" ]; then
   . ci/pick.sh; adb logcat -d > "$out/logcat.txt"
   echo "PICTURE pick"; base64 -w 0 "$out/pick.jpg"; echo; echo END
-  grep -E -A25 "FATAL EXCEPTION|ANR in com.dawray" "$out/logcat.txt" | head -80; exit 0
+  grep -E -A25 "FATAL EXCEPTION|ANR in com.dawray" "$out/logcat.txt" | head -80; crashed && exit 1; exit 0
 fi
 tap "AI editing"; shot app-3-ai 4
 tap "Normal editing"; shot app-4-normal 4
@@ -88,4 +90,5 @@ ffmpeg -v error -y -pattern_type glob -i "$out/edit-*.png" -vf "scale=300:-1,til
 ffmpeg -v error -y -pattern_type glob -i "$out/check-*.png" -vf "scale=360:-1,tile=6x1" -frames:v 1 -q:v 4 "$out/check.jpg" && picture check "$out/check.jpg"
 picture pick "$out/pick.jpg"
 grep -E "FATAL EXCEPTION|ANR in com.dawray" "$out/logcat.txt" && exit 1
+crashed && exit 1
 grep -q "^OK (" "$out/tests.txt"

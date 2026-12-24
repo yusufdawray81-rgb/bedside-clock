@@ -59,10 +59,14 @@ jobs:
           name: edity-phone-test
           path: ${{ runner.temp }}/phone
 
-  # Adding videos through Android 16's own picker, from every screen that asks for one.
+  # Adding videos through Edity's own gallery, from every screen that asks for one.
   picker:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
     defaults:
       run:
         working-directory: edity-android
@@ -84,9 +88,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/clips" && bash ci/fixtures.sh "$RUNNER_TEMP/clips"
       - run: chmod +x gradlew && ./gradlew assembleDebug assembleDebugAndroidTest -Pabi=x86_64 --no-daemon --stacktrace
       - name: Add videos on the emulator
-        run: QUICK=1 API=36 FIXTURES="$RUNNER_TEMP/clips" bash ci/emulator.sh "$RUNNER_TEMP/phone"
+        run: QUICK=1 API=${{ matrix.api }} FIXTURES="$RUNNER_TEMP/clips" bash ci/emulator.sh "$RUNNER_TEMP/phone"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: edity-picker-test
+          name: edity-picker-test-${{ matrix.api }}
           path: ${{ runner.temp }}/phone
